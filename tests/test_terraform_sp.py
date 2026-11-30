@@ -41,3 +41,21 @@ def test_a_task_pode_chamar_o_qwen_e_a_volta_atras_para_o_ministral_14b() -> Non
     assert MINISTRAL_14B in arns
     # O 3B saiu na #472 ("mãe" virava "Outro"): não entra por engano junto com o 14B.
     assert not any("ministral-3-3b" in a or "ministral-3-8b" in a for a in arns)
+
+
+def test_alarmes_de_infra_da_producao_avisam_na_entrada_e_na_volta() -> None:
+    """#583: sem tarefa, pouco espaço e CPU alta no banco publicam no tópico de avisos nos dois sentidos."""
+    alarmes = _texto("alarmes.tf")
+    blocos = re.findall(r'resource "aws_cloudwatch_metric_alarm" "(\w+)"', alarmes)
+    assert blocos == ["prod_sem_tarefa", "banco_pouco_espaco", "banco_cpu_alta"]
+    assert alarmes.count("alarm_actions       = local.alarme_aviso") == 3
+    assert alarmes.count("ok_actions          = local.alarme_aviso") == 3
+    assert "aws_ecs_service.api_prod.name" in alarmes and "api-release" not in alarmes
+
+
+def test_so_cloudwatch_e_budgets_da_propria_conta_publicam_no_topico() -> None:
+    alarmes = _texto("alarmes.tf")
+    servicos = re.findall(r'identifiers = \["(\w+)\.amazonaws\.com"\]', alarmes)
+    assert servicos == ["cloudwatch", "budgets"]
+    assert alarmes.count('variable = "aws:SourceAccount"') == 2
+    assert "subscriber_sns_topic_arns" in _texto("budget-ecr.tf")
