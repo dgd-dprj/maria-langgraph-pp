@@ -19,6 +19,7 @@ from maria.shared.embeddings_fluxos import fechar_busca_fluxos
 from maria.shared.fluxos_planejados_db import fechar_fluxos_planejados_store
 from maria.shared.pendentes_db import fechar_pendentes_store
 from maria.shared.perguntas_db import fechar_perguntas_store
+from maria.shared.redirecionamentos_db import fechar_redirecionamentos
 
 TABELAS_DE_NEGOCIO = (
     "atendimentos",
@@ -29,6 +30,7 @@ TABELAS_DE_NEGOCIO = (
     "fluxos_planejados",
     "fluxo_embeddings",
     "assuntos_pendentes",
+    "redirecionamentos_tykhe",
 )
 
 
@@ -38,6 +40,7 @@ async def _fechar_todas() -> None:
     await fechar_fluxos_planejados_store()
     await fechar_busca_fluxos()
     await fechar_pendentes_store()
+    await fechar_redirecionamentos()
 
 
 @pytest.fixture

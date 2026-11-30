@@ -1,4 +1,4 @@
-"""Lambda do bot do Telegram: responde ao `/status` no grupo da equipe (issue #581).
+"""Lambda do bot do Telegram: `/status` (#581, com a parcial do dia dentro) e `/hoje` (#595, só a parcial) no grupo da equipe.
 
 Chamada pelo webhook do Telegram (URL de função pública). Duas conferências antes de qualquer coisa: o cabeçalho
 `X-Telegram-Bot-Api-Secret-Token` (o `secret_token` do `setWebhook`) e o `chat.id` do grupo. Qualquer outra requisição
@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 PRAZO_S = 5
-COMANDOS = {"/status"}
+COMANDOS = {"/status", "/hoje"}
 _segredos: dict[str, dict[str, str]] = {}
 
 
@@ -70,6 +70,39 @@ def montar_resposta(producao_ok: bool, dependencias: Any, agora: datetime) -> st
     return "\n".join(linhas)
 
 
+def _lista(contagens: Any) -> str:
+    """{"a": 3, "b": 1} vira "a 3 · b 1", do maior para o menor; vazio vira "nenhum"."""
+    if not isinstance(contagens, dict) or not contagens:
+        return "nenhum"
+    pares = sorted(((str(k), v) for k, v in contagens.items() if isinstance(v, int)), key=lambda par: (-par[1], par[0]))
+    return " · ".join(f"{nome.replace('_', ' ')} {n}" for nome, n in pares) or "nenhum"
+
+
+def montar_parcial(dados: Any, agora: datetime, dentro_do_status: bool = False) -> str:
+    """O texto do `/hoje`. `dados` é o corpo de `/status/hoje` (só contagens) ou None."""
+    brasilia = agora.astimezone(timezone(timedelta(hours=-3)))
+    titulo = "Parcial do dia (desde 00:00)" if dentro_do_status else f"Parcial de hoje ({brasilia:%d/%m}, até {brasilia:%H:%M}, Brasília)"
+    if not isinstance(dados, dict) or dados.get("ok") is not True or not isinstance(dados.get("total"), int):
+        return f"{titulo}\n\n❌ Não consegui consultar o banco agora."
+    if dados["total"] == 0:
+        return f"{titulo}\n\nNenhum atendimento ainda hoje."
+    erros = dados.get("errosDoSistema") if isinstance(dados.get("errosDoSistema"), dict) else {}
+    tykhe = dados.get("voltaramParaTykhe") if isinstance(dados.get("voltaramParaTykhe"), dict) else {}
+    linhas = [
+        titulo,
+        "",
+        f"Atendimentos iniciados: {dados['total']}",
+        f"Por assunto: {_lista(dados.get('porFluxo'))}",
+        f"Situação agora: {_lista(dados.get('porSituacao'))}",
+        f"Para onde foram: {_lista(dados.get('porDestino'))}",
+        f"Atendimento humano, por motivo: {_lista(dados.get('handoffPorMotivo'))}",
+        f"Erros do sistema: {erros.get('total', 0)} ({_lista(erros.get('porMotivo'))})",
+        f"Voltaram para a Tykhe: {tykhe.get('total', 0)} ({_lista(tykhe.get('porTipoCaso'))})",
+        f"Tokens gastos: {dados.get('tokens', 0):,}".replace(",", "."),
+    ]
+    return "\n".join(linhas)
+
+
 def _responder(token: str, chat_id: str, texto: str) -> None:
     pedido = urllib.request.Request(
         f"https://api.telegram.org/bot{token}/sendMessage",
@@ -102,15 +135,26 @@ def lambda_handler(evento: dict[str, Any], _contexto: object = None, agora: date
     telegram = _segredo("SEGREDO_TELEGRAM")
     if str((mensagem.get("chat") or {}).get("id")) != str(telegram["chat_id"]):
         return ok
-    if not _comando(str(mensagem.get("text") or "")):
+    comando = _comando(str(mensagem.get("text") or ""))
+    if not comando:
         return ok
     base = os.environ["URL_PRODUCAO"].rstrip("/")
+    if comando == "/hoje":
+        codigo, parcial = _abrir(f"{base}/status/hoje", {"authorization": f"Bearer {bot['status_api_key']}"})
+        texto = montar_parcial(parcial if codigo == 200 else None, agora or datetime.now(UTC))
+        _responder(telegram["token"], str(telegram["chat_id"]), texto)
+        return ok
     status_health, _ = _abrir(f"{base}/health", {})
     producao_ok = status_health == 200
     dependencias = None
+    texto_parcial = ""
     if producao_ok:
-        codigo, dependencias = _abrir(f"{base}/status/dependencias", {"authorization": f"Bearer {bot['status_api_key']}"})
+        autorizacao = {"authorization": f"Bearer {bot['status_api_key']}"}
+        codigo, dependencias = _abrir(f"{base}/status/dependencias", autorizacao)
         if codigo != 200:
             dependencias = None
-    _responder(telegram["token"], str(telegram["chat_id"]), montar_resposta(producao_ok, dependencias, agora or datetime.now(UTC)))
+        codigo, parcial = _abrir(f"{base}/status/hoje", autorizacao)
+        texto_parcial = "\n\n" + montar_parcial(parcial if codigo == 200 else None, agora or datetime.now(UTC), dentro_do_status=True)
+    texto = montar_resposta(producao_ok, dependencias, agora or datetime.now(UTC)) + texto_parcial
+    _responder(telegram["token"], str(telegram["chat_id"]), texto)
     return ok
