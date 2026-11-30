@@ -36,6 +36,7 @@ def bot(monkeypatch: pytest.MonkeyPatch) -> Any:
     handler.chamadas = []
     handler.respostas = {
         "/health": (200, {"status": "ok"}),
+        "/status/hoje": (200, PARCIAL),
         "/status/dependencias": (200, {"banco": {"ok": True, "detalhe": "respondeu"}, "verde": {"ok": False, "detalhe": "token expirado"}}),
     }
 
@@ -63,6 +64,9 @@ def test_status_responde_com_producao_banco_e_verde(bot: Any, texto: str) -> Non
     assert "Produção ✅" in resposta and "Banco ✅ respondeu" in resposta and "Verde ❌ token expirado" in resposta
     assert "12:00" in resposta  # 15:00 UTC em Brasília
     assert bot.chamadas[1][1] == {"authorization": f"Bearer {CHAVE_DO_STATUS}"}
+    # Parcial do dia dentro do /status (pedido do Ícaro): mesmas métricas do /hoje, com título curto.
+    assert "Parcial do dia (desde 00:00)" in resposta and "Atendimentos iniciados: 38" in resposta
+    assert [c[0].removeprefix("https://producao.exemplo") for c in bot.chamadas] == ["/health", "/status/dependencias", "/status/hoje"]
     assert CHAVE_DO_STATUS not in resposta and TOKEN_DO_BOT not in resposta
 
 
@@ -100,3 +104,60 @@ def test_dependencias_sem_resposta_viram_interrogacao(bot: Any) -> None:
     bot.respostas["/status/dependencias"] = (401, None)
     bot.lambda_handler(_evento(), None, AGORA)
     assert "Banco ❓" in bot.enviadas[0][2] and "Verde ❓" in bot.enviadas[0][2]
+
+
+PARCIAL = {
+    "ok": True,
+    "total": 38,
+    "porFluxo": {"Pessoa presa": 20, "Violência doméstica": 10, "Plano de saúde": 6, "Outros": 2},
+    "porSituacao": {"concluido": 25, "handoff_humano": 8, "expirado": 2, "em_andamento": 3},
+    "porDestino": {"agendamento": 6, "atendimento_humano": 8},
+    "handoffPorMotivo": {"sem_orgao_disponivel": 3, "falha_infra_verde": 2},
+    "errosDoSistema": {"total": 2, "porMotivo": {"falha_infra_verde": 2}},
+    "tokens": 123456,
+    "voltaramParaTykhe": {"total": 5, "porTipoCaso": {"outros": 3, "saude": 2}},
+}
+
+
+def test_status_com_banco_fora_mostra_o_aviso_da_parcial_sem_derrubar_o_resto(bot: Any) -> None:
+    bot.respostas["/status/hoje"] = (200, {"ok": False, "detalhe": "falha ao consultar"})
+    bot.lambda_handler(_evento("/status"), None, AGORA)
+    resposta = bot.enviadas[0][2]
+    assert "Produção ✅" in resposta and "Parcial do dia (desde 00:00)" in resposta
+    assert "Não consegui consultar o banco agora." in resposta
+
+
+@pytest.mark.parametrize("texto", ["/hoje", "/hoje@MariaCRC_Bot", "/HOJE"])
+def test_hoje_responde_com_a_parcial_do_dia(bot: Any, texto: str) -> None:
+    bot.respostas["/status/hoje"] = (200, PARCIAL)
+    assert bot.lambda_handler(_evento(texto), None, AGORA)["statusCode"] == 200
+    assert [c[0] for c in bot.chamadas] == ["https://producao.exemplo/status/hoje"]
+    assert bot.chamadas[0][1] == {"authorization": f"Bearer {CHAVE_DO_STATUS}"}
+    _, chat, resposta = bot.enviadas[0]
+    assert chat == GRUPO
+    assert "Parcial de hoje (30/11, até 12:00, Brasília)" in resposta
+    assert "Atendimentos iniciados: 38" in resposta
+    assert "Por assunto: Pessoa presa 20 · Violência doméstica 10 · Plano de saúde 6 · Outros 2" in resposta
+    assert "Atendimento humano, por motivo: sem orgao disponivel 3 · falha infra verde 2" in resposta
+    assert "Erros do sistema: 2 (falha infra verde 2)" in resposta
+    assert "Voltaram para a Tykhe: 5 (outros 3 · saude 2)" in resposta
+    assert "Tokens gastos: 123.456" in resposta
+    assert TOKEN_DO_BOT not in resposta and CHAVE_DO_STATUS not in resposta
+
+
+def test_hoje_fora_do_grupo_ou_sem_segredo_nao_consulta(bot: Any) -> None:
+    bot.lambda_handler(_evento("/hoje", chat="-100"), None, AGORA)
+    bot.lambda_handler(_evento("/hoje", segredo="errado"), None, AGORA)
+    assert bot.chamadas == [] and bot.enviadas == []
+
+
+def test_hoje_sem_atendimento_e_com_banco_fora(bot: Any) -> None:
+    bot.respostas["/status/hoje"] = (200, {"ok": True, "total": 0})
+    bot.lambda_handler(_evento("/hoje"), None, AGORA)
+    assert "Nenhum atendimento ainda hoje." in bot.enviadas[-1][2]
+    bot.respostas["/status/hoje"] = (200, {"ok": False, "detalhe": "falha ao consultar"})
+    bot.lambda_handler(_evento("/hoje"), None, AGORA)
+    assert "Não consegui consultar o banco agora." in bot.enviadas[-1][2]
+    bot.respostas["/status/hoje"] = (0, None)
+    bot.lambda_handler(_evento("/hoje"), None, AGORA)
+    assert "Não consegui consultar o banco agora." in bot.enviadas[-1][2]
