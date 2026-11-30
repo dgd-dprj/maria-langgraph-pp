@@ -195,6 +195,10 @@ O `terraform-drift.yml` agora roda o `plan` (só leitura, `-lock=false`, nunca a
 
 Três alarmes do CloudWatch de produção em SP publicam no tópico de avisos, na entrada em alarme e na volta ao normal: **Produção sem tarefa rodando** (`api-prod-sp` com 0 tarefas por 5 minutos), **Banco de produção com pouco espaço** (livre abaixo de `alarme_banco_espaco_livre_gib`, padrão 4 GiB) e **Banco de produção com CPU alta** (acima de `alarme_banco_cpu_percentual`, padrão 80%, por 10 minutos). O orçamento de US$ 20 do ECR também publica no tópico. A política do tópico deixa só o CloudWatch e o Budgets da própria conta publicarem. A Lambda do Telegram entende o JSON do alarme e o texto do Budgets. Apply só por `-target` e com OK escrito.
 
+### Respostas aos comandos em silêncio (issue #613)
+
+A resposta do bot a `/status`, `/hoje`, `/ontem` e `/mes` sai com `disable_notification=true` (sem som nem vibração no grupo). Os resumos agendados (9h e dia 1º, 10h) e os alertas do tópico seguem com notificação normal. Vale depois do apply da Lambda `avisos-bot-sp`.
+
 ## RDS Proxy tem allowlist própria — achado configurando o Grafana (issue #83)
 
 Não é sobre a API do Verde em si, mas relevante pra quem for configurar outro acesso ao mesmo Postgres: o **RDS Proxy** que fica na frente do banco (compartilhado com o app) tem uma lista de credenciais autorizadas própria (`Auth`, `AuthScheme: SECRETS`), **separada** das roles que existem de fato no Postgres. Criar uma role no Postgres com `CREATE ROLE` não basta — o proxy rejeita a conexão com `"This RDS proxy has no credentials for the role"` até você registrar um secret (formato `{"username":..., "password":...}`, chaves minúsculas — diferente do formato livre que usamos pros nossos próprios secrets) na allowlist do proxy via `aws rds modify-db-proxy`, e dar `secretsmanager:GetSecretValue` nesse secret pra role IAM que o proxy assume.

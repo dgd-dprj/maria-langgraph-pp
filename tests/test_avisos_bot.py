@@ -52,9 +52,16 @@ def bot(monkeypatch: pytest.MonkeyPatch) -> Any:
 
     handler._abrir = abrir
     handler.enviadas = []
-    handler._responder = lambda token, chat, texto: handler.enviadas.append((token, chat, texto))
+    handler.silenciosas = []  # um `silencioso` por envio, na ordem
+    handler._responder = lambda token, chat, texto, silencioso=False: (
+        handler.enviadas.append((token, chat, texto)),
+        handler.silenciosas.append(silencioso),
+    )
     handler.fotos = []
-    handler._enviar_foto = lambda token, chat, png, legenda: handler.fotos.append((token, chat, png, legenda))
+    handler._enviar_foto = lambda token, chat, png, legenda, silencioso=False: (
+        handler.fotos.append((token, chat, png, legenda)),
+        handler.silenciosas.append(silencioso),
+    )
     return handler
 
 
@@ -210,3 +217,38 @@ def test_a_agenda_mensal_de_janeiro_olha_dezembro(bot: Any) -> None:
     bot.respostas["/status/hoje?mes=2025-11"] = (200, PARCIAL)
     bot.lambda_handler({"resumo_mensal": True}, None, datetime(2026, 1, 1, 13, 0, tzinfo=UTC))
     assert "Resumo de dezembro de 2025" in bot.fotos[0][3]
+
+
+def test_respostas_a_comandos_saem_em_silencio_e_os_resumos_agendados_notificam(bot: Any) -> None:
+    for comando in ("/status", "/hoje", "/ontem", "/mes"):
+        bot.lambda_handler(_evento(comando), None, AGORA)
+    assert bot.silenciosas == [True, True, True, True]
+    bot.silenciosas.clear()
+    bot.lambda_handler({"resumo_diario": True}, None, AGORA)
+    bot.lambda_handler({"resumo_mensal": True}, None, AGORA)
+    assert bot.silenciosas == [False, False]
+
+
+def test_o_telegram_recebe_disable_notification_no_texto_e_na_foto(monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = _carregar()
+    pedidos: list[Any] = []
+
+    class Resposta:
+        def __enter__(self) -> "Resposta":
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+    def abrir(pedido: Any, timeout: float) -> Resposta:
+        pedidos.append(pedido)
+        return Resposta()
+
+    monkeypatch.setattr(handler.urllib.request, "urlopen", abrir)
+    handler._responder("t", GRUPO, "oi", True)
+    handler._responder("t", GRUPO, "oi")
+    handler._enviar_foto("t", GRUPO, b"\x89PNG", "legenda", True)
+    handler._enviar_foto("t", GRUPO, b"\x89PNG", "legenda")
+    assert [json.loads(p.data)["disable_notification"] for p in pedidos[:2]] == [True, False]
+    assert b'name="disable_notification"\r\n\r\ntrue' in pedidos[2].data
+    assert b'name="disable_notification"\r\n\r\nfalse' in pedidos[3].data
