@@ -21,5 +21,6 @@ resource "aws_budgets_budget" "ecr" {
     threshold_type             = "PERCENTAGE"
     notification_type          = "ACTUAL"
     subscriber_email_addresses = var.alerta_custo_ecr_emails
+    subscriber_sns_topic_arns  = [aws_sns_topic.avisos.arn] # #583: também avisa o grupo
   }
 }
