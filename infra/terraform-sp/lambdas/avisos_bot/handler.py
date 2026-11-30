@@ -118,11 +118,14 @@ def montar_parcial(dados: Any, agora: datetime, dentro_do_status: bool = False) 
     return "\n".join(linhas)
 
 
-def _responder(token: str, chat_id: str, texto: str) -> None:
+def _responder(token: str, chat_id: str, texto: str, silencioso: bool = False) -> None:
+    """`silencioso`: a resposta a um comando chega sem som nem vibração (#611); o resumo agendado e os alertas notificam."""
     pedido = urllib.request.Request(
         f"https://api.telegram.org/bot{token}/sendMessage",
         method="POST",
-        data=json.dumps({"chat_id": chat_id, "text": texto, "disable_web_page_preview": True}).encode("utf-8"),
+        data=json.dumps({"chat_id": chat_id, "text": texto, "disable_web_page_preview": True, "disable_notification": silencioso}).encode(
+            "utf-8"
+        ),
         headers={"content-type": "application/json"},
     )
     try:
@@ -134,13 +137,15 @@ def _responder(token: str, chat_id: str, texto: str) -> None:
         raise RuntimeError(f"Telegram inacessível ({type(erro).__name__})") from None
 
 
-def _enviar_foto(token: str, chat_id: str, png: bytes, legenda: str) -> None:
+def _enviar_foto(token: str, chat_id: str, png: bytes, legenda: str, silencioso: bool = False) -> None:
     """`sendPhoto` com o PNG no corpo (multipart); o Telegram guarda a imagem, a Lambda não."""
     limite = "----avisosbot" + os.urandom(8).hex()
+    mudo = "true" if silencioso else "false"
     partes = b"".join(
         [
             f'--{limite}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'.encode(),
             f'--{limite}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n{legenda[:1000]}\r\n'.encode(),
+            f'--{limite}\r\nContent-Disposition: form-data; name="disable_notification"\r\n\r\n{mudo}\r\n'.encode(),
             (
                 f'--{limite}\r\nContent-Disposition: form-data; name="photo"; filename="resumo.png"\r\nContent-Type: image/png\r\n\r\n'
             ).encode(),
@@ -163,16 +168,16 @@ def _enviar_foto(token: str, chat_id: str, png: bytes, legenda: str) -> None:
         raise RuntimeError(f"Telegram inacessível ({type(erro).__name__})") from None
 
 
-def _painel_ou_texto(token: str, chat_id: str, legenda: str, texto: str, **desenho: Any) -> None:
+def _painel_ou_texto(token: str, chat_id: str, legenda: str, texto: str, silencioso: bool = False, **desenho: Any) -> None:
     """Manda o painel em imagem, com `legenda`; se o Pillow não está na Lambda ou o desenho falha, manda `texto`."""
     try:
         import painel  # ao lado, no pacote da Lambda; o Pillow vem da layer
 
         png = painel.desenhar(**desenho)
     except Exception:
-        _responder(token, chat_id, texto + "\n(não consegui montar a imagem)")
+        _responder(token, chat_id, texto + "\n(não consegui montar a imagem)", silencioso)
         return
-    _enviar_foto(token, chat_id, png, legenda)
+    _enviar_foto(token, chat_id, png, legenda, silencioso)
 
 
 def _corpo(res: tuple[int, Any]) -> dict[str, Any] | None:
@@ -193,7 +198,7 @@ def _legenda(dados: dict[str, Any], titulo: str) -> str:
     return f"{titulo}\n\n{dados['total']} atendimentos · {humano} foram ao humano · {erros} por erro do sistema"
 
 
-def resumo_do_dia(base: str, chave: str, token: str, chat_id: str, agora: datetime) -> None:
+def resumo_do_dia(base: str, chave: str, token: str, chat_id: str, agora: datetime, silencioso: bool = False) -> None:
     """O resumo do dia anterior: consulta `/status/hoje?dia=` (ontem e anteontem) e manda o painel em imagem, com legenda."""
     brasilia = agora.astimezone(timezone(timedelta(hours=-3))).date()
     ontem, anteontem = brasilia - timedelta(days=1), brasilia - timedelta(days=2)
@@ -206,6 +211,7 @@ def resumo_do_dia(base: str, chave: str, token: str, chat_id: str, agora: dateti
         chat_id,
         _legenda(dados, titulo),
         _texto_do_resumo(dados, titulo),
+        silencioso,
         dados=dados,
         titulo=f"Resumo de {ontem.day} de {_MESES[ontem.month - 1]} de {ontem.year}",
         subtitulo="Produção, dia fechado (Brasília). Só contagens, sem dado de assistido.",
@@ -216,7 +222,7 @@ def resumo_do_dia(base: str, chave: str, token: str, chat_id: str, agora: dateti
     )
 
 
-def resumo_do_mes(base: str, chave: str, token: str, chat_id: str, agora: datetime) -> None:
+def resumo_do_mes(base: str, chave: str, token: str, chat_id: str, agora: datetime, silencioso: bool = False) -> None:
     """O resumo do mês anterior (dia 1º, 10h): `/status/hoje?mes=` do mês fechado e do anterior a ele, para o comparativo."""
     brasilia = agora.astimezone(timezone(timedelta(hours=-3))).date()
     ano, mes = (brasilia.year - 1, 12) if brasilia.month == 1 else (brasilia.year, brasilia.month - 1)
@@ -230,6 +236,7 @@ def resumo_do_mes(base: str, chave: str, token: str, chat_id: str, agora: dateti
         chat_id,
         _legenda(dados, titulo),
         _texto_do_resumo(dados, titulo),
+        silencioso,
         dados=dados,
         titulo=f"Resumo de {_MESES_POR_EXTENSO[mes - 1]} de {ano}",
         subtitulo="Produção, mês fechado (Brasília). Só contagens, sem dado de assistido.",
@@ -240,7 +247,7 @@ def resumo_do_mes(base: str, chave: str, token: str, chat_id: str, agora: dateti
     )
 
 
-def _parcial_de_hoje(base: str, chave: str, token: str, chat_id: str, agora: datetime) -> None:
+def _parcial_de_hoje(base: str, chave: str, token: str, chat_id: str, agora: datetime, silencioso: bool = False) -> None:
     """`/hoje`: a parcial do dia em imagem; a legenda é o texto de sempre."""
     dados = _corpo(_abrir(f"{base}/status/hoje", {"authorization": f"Bearer {chave}"})) or {"ok": False}
     hora = agora.astimezone(timezone(timedelta(hours=-3)))
@@ -250,6 +257,7 @@ def _parcial_de_hoje(base: str, chave: str, token: str, chat_id: str, agora: dat
         chat_id,
         texto,
         texto,
+        silencioso,
         dados=dados,
         titulo=f"Parcial de hoje, {hora:%d/%m}",
         subtitulo=f"Desde 00:00 até {hora:%H:%M} (Brasília). Só contagens, sem dado de assistido.",
@@ -258,11 +266,11 @@ def _parcial_de_hoje(base: str, chave: str, token: str, chat_id: str, agora: dat
     )
 
 
-def _status_completo(base: str, chave: str, token: str, chat_id: str, agora: datetime) -> None:
+def _status_completo(base: str, chave: str, token: str, chat_id: str, agora: datetime, silencioso: bool = False) -> None:
     """`/status`: só a saúde do sistema (Produção, Banco, Verde e a validade do token), em texto e rápido."""
     producao_ok = _abrir(f"{base}/health", {})[0] == 200
     dependencias = _corpo(_abrir(f"{base}/status/dependencias", {"authorization": f"Bearer {chave}"})) if producao_ok else None
-    _responder(token, chat_id, montar_resposta(producao_ok, dependencias, agora))
+    _responder(token, chat_id, montar_resposta(producao_ok, dependencias, agora), silencioso)
 
 
 def _cabecalho(evento: dict[str, Any], nome: str) -> str:
@@ -293,5 +301,7 @@ def lambda_handler(evento: dict[str, Any], _contexto: object = None, agora: date
         return ok
     base = os.environ["URL_PRODUCAO"].rstrip("/")
     quem = (base, bot["status_api_key"], telegram["token"], str(telegram["chat_id"]), agora)
-    {"/ontem": resumo_do_dia, "/mes": resumo_do_mes, "/hoje": _parcial_de_hoje, "/status": _status_completo}[comando](*quem)
+    {"/ontem": resumo_do_dia, "/mes": resumo_do_mes, "/hoje": _parcial_de_hoje, "/status": _status_completo}[comando](
+        *quem, silencioso=True
+    )
     return ok
