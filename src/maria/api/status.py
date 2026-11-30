@@ -1,4 +1,4 @@
-"""GET /status/dependencias: o banco e o Verde estão de pé? Para o comando `/status` do bot do Telegram (#581).
+"""GET /status/dependencias e /status/hoje: dependências e parcial do dia, para `/status` (#581) e `/hoje` (#595) do bot do Telegram.
 
 Só leitura. Autenticação própria (`STATUS_API_KEY`, Bearer), diferente da `API_KEY` da Tykhe e da `VERSOES_API_KEY`: uma não
 abre as rotas da outra. Sem `STATUS_API_KEY` a rota não existe (404), como a leitura das versões (#547). Fica fora do /docs
@@ -22,14 +22,29 @@ from typing import Any
 import httpx
 
 from maria.api.pipeline import Contexto, Resposta, Rota
+from maria.fluxos import ID_PESSOA_PRESA, ID_PROBLEMAS_PLANO_SAUDE, ID_VIOLENCIA_DOMESTICA
 from maria.integracoes import verde
 from maria.integracoes.cliente_http import obter_cliente_http
+from maria.shared.avisos_equipe import MOTIVOS_DE_ERRO
 from maria.shared.pool import criar_pool
 
 CHAVE = "status"
 PRAZO_BANCO_S = 3.0
 PRAZO_VERDE_S = 5.0
 CACHE_VERDE_S = 30.0
+PRAZO_HOJE_S = 5.0
+FLUXOS = {ID_PESSOA_PRESA: "Pessoa presa", ID_VIOLENCIA_DOMESTICA: "Violência doméstica", ID_PROBLEMAS_PLANO_SAUDE: "Plano de saúde"}
+# Erros do sistema no resumo do dia: os do aviso por handoff (#579) mais o Verde fora (que o aviso trata à parte).
+MOTIVOS_DE_ERRO_DO_DIA = MOTIVOS_DE_ERRO | {"falha_infra_verde"}
+FUSO_DO_DIA = "America/Sao_Paulo"
+# Só agregados: `chat_id` nunca é lido. O dia é o de Brasília (00:00 até agora), sobre os atendimentos criados nele.
+SQL_HOJE = """
+SELECT flow_id::text AS fluxo, status_final, destino, motivo_handoff, count(*) AS total,
+       coalesce(sum(tokens_total), 0) AS tokens
+FROM atendimentos
+WHERE criado_em >= (date_trunc('day', now() AT TIME ZONE %s) AT TIME ZONE %s)
+GROUP BY 1, 2, 3, 4
+"""
 
 _cache_verde: tuple[float, dict[str, Any]] | None = None
 
@@ -149,9 +164,73 @@ async def _consultar_verde() -> dict[str, Any]:
     return resultado
 
 
+def _somar(destino: dict[str, int], chave: str, valor: int) -> None:
+    destino[chave] = destino.get(chave, 0) + valor
+
+
+def resumir_hoje(linhas: list[dict[str, Any]]) -> dict[str, Any]:
+    """Junta as linhas agregadas do banco no corpo de `GET /status/hoje`. Só nomes de categoria e números."""
+    por_fluxo: dict[str, int] = {}
+    por_situacao: dict[str, int] = {}
+    por_destino: dict[str, int] = {}
+    handoff_por_motivo: dict[str, int] = {}
+    erros_por_motivo: dict[str, int] = {}
+    total = tokens = 0
+    for linha in linhas:
+        n = int(linha["total"])
+        total += n
+        tokens += int(linha["tokens"])
+        _somar(por_fluxo, FLUXOS.get(str(linha["fluxo"]), "Outros"), n)
+        _somar(por_situacao, str(linha["status_final"] or "em_andamento"), n)
+        if linha["destino"]:
+            _somar(por_destino, str(linha["destino"]), n)
+        motivo = linha["motivo_handoff"]
+        if motivo:
+            _somar(handoff_por_motivo, str(motivo), n)
+            if motivo in MOTIVOS_DE_ERRO_DO_DIA:
+                _somar(erros_por_motivo, str(motivo), n)
+    return {
+        "total": total,
+        "porFluxo": por_fluxo,
+        "porSituacao": por_situacao,
+        "porDestino": por_destino,
+        "handoffPorMotivo": handoff_por_motivo,
+        "errosDoSistema": {"total": sum(erros_por_motivo.values()), "porMotivo": erros_por_motivo},
+        "tokens": tokens,
+    }
+
+
+async def _consultar_hoje() -> dict[str, Any]:
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        return {"ok": False, "detalhe": "banco não configurado"}
+    pool = criar_pool(url)
+    try:
+        async with asyncio.timeout(PRAZO_HOJE_S):
+            await pool.open()
+            async with pool.connection() as conexao:
+                cursor = await conexao.execute(SQL_HOJE, (FUSO_DO_DIA,) * 2)
+                linhas = await cursor.fetchall()
+        return {"ok": True, **resumir_hoje(linhas)}
+    except TimeoutError:
+        return {"ok": False, "detalhe": "sem resposta em 5 s"}
+    except Exception:
+        return {"ok": False, "detalhe": "falha ao consultar"}
+    finally:
+        with contextlib.suppress(Exception):
+            await pool.close()
+
+
+async def _hoje(_ctx: Contexto) -> Resposta:
+    return Resposta(200, {"lidoEm": datetime.now(UTC).isoformat(), **await _consultar_hoje()})
+
+
 async def _dependencias(_ctx: Contexto) -> Resposta:
     banco, verde_status = await asyncio.gather(_consultar_banco(), _consultar_verde())
     return Resposta(200, {"lidoEm": datetime.now(UTC).isoformat(), "banco": banco, "verde": verde_status})
 
 
-ROTAS: tuple[Rota, ...] = (Rota("GET", "/status/dependencias", _dependencias, chave=CHAVE),)
+ROTAS: tuple[Rota, ...] = (
+    Rota("GET", "/status/dependencias", _dependencias, chave=CHAVE),
+    Rota("GET", "/status/hoje", _hoje, chave=CHAVE),
+)

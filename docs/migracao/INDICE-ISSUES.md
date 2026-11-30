@@ -230,6 +230,7 @@ A coluna **GitHub** é o estado da issue. A coluna **Situação** diz onde o có
 | #585 | Avisar no Telegram quando o e-mail do NUDECON falha ou é devolvido | funcionalidade | observabilidade, integracoes (SES) | Aberta | **Aberta em 2026-11-30.** Falha de envio e bounce/reclamação do SES publicam no tópico, sem dado do assistido. Relacionadas: #577, #579, #581, #550, #345, #582 a #584, #586, #587 |
 | #586 | Avisar no Telegram quando uma nova versão de fluxo é registrada | funcionalidade | fluxo, observabilidade | Aberta | **Aberta em 2026-11-30.** Registro de versão nova em produção (#542) publica no tópico. Relacionadas: #577, #579, #581, #550, #542, #582 a #585, #587 |
 | #587 | Resumo diário de atendimentos que foram ao humano por erro, no Telegram | funcionalidade | observabilidade, infra (Terraform SP) | Aberta | **Aberta em 2026-11-30.** Consulta agendada ao banco, só contagens por motivo, publicada às 8h. Relacionadas: #577, #579, #581, #550, #582 a #586 |
+| #595 | Comando /hoje no Telegram: parcial do dia com atendimentos, assuntos, atendimento humano e erros | funcionalidade | observabilidade, integracoes (Verde, Telegram), infra (Terraform SP) | Aberta | **Aberta em 2026-11-30, a pedido do Ícaro.** `GET /status/hoje` (só agregados de `atendimentos`, dia de Brasília) e o comando `/hoje` na Lambda do bot; a mesma consulta alimenta o resumo diário da #587. Lambda atualizada só com `-target` e OK escrito. Relacionadas: #581, #587, #579, #577, #550 |
 
 **Pendências que ainda não têm issue:**
 - lista de parentescos nova em develop (#212);

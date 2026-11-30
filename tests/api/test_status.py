@@ -5,12 +5,14 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 import pytest
 
 from maria.api import status
 from maria.app import criar_app
+from maria.fluxos import ID_PESSOA_PRESA, ID_VIOLENCIA_DOMESTICA
 from maria.integracoes import verde
 
 CHAVE_DO_STATUS = "chave-do-status-dos-testes"
@@ -238,3 +240,60 @@ async def test_banco_abre_o_pool_antes_de_consultar(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(status, "criar_pool", lambda url: PoolFechadoAteAbrir())
     assert await status._consultar_banco() == {"ok": True, "detalhe": "respondeu"}
     assert eventos == ["open", "select", "close"]
+
+
+def test_resumo_do_dia_so_leva_contagens_e_separa_os_erros() -> None:
+    linhas: list[dict[str, Any]] = [
+        {
+            "fluxo": ID_PESSOA_PRESA,
+            "status_final": "concluido",
+            "destino": "agendamento",
+            "motivo_handoff": None,
+            "total": 2,
+            "tokens": 10,
+        },
+        {
+            "fluxo": ID_PESSOA_PRESA,
+            "status_final": "handoff_humano",
+            "destino": "atendimento_humano",
+            "motivo_handoff": "falha_envio_email",
+            "total": 1,
+            "tokens": 0,
+        },
+        {"fluxo": ID_VIOLENCIA_DOMESTICA, "status_final": None, "destino": None, "motivo_handoff": None, "total": 3, "tokens": 5},
+        {
+            "fluxo": "00000000-0000-0000-0000-000000000000",
+            "status_final": "handoff_humano",
+            "destino": "atendimento_humano",
+            "motivo_handoff": "rg_nao_encontrado",
+            "total": 1,
+            "tokens": 0,
+        },
+    ]
+    assert status.resumir_hoje(linhas) == {
+        "total": 7,
+        "porFluxo": {"Pessoa presa": 3, "Violência doméstica": 3, "Outros": 1},
+        "porSituacao": {"concluido": 2, "handoff_humano": 2, "em_andamento": 3},
+        "porDestino": {"agendamento": 2, "atendimento_humano": 2},
+        "handoffPorMotivo": {"falha_envio_email": 1, "rg_nao_encontrado": 1},
+        "errosDoSistema": {"total": 1, "porMotivo": {"falha_envio_email": 1}},
+        "tokens": 15,
+    }
+
+
+async def test_rota_hoje_exige_a_chave_e_nao_vaza_a_excecao(cliente_status: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert (await cliente_status.get("/status/hoje")).status_code == 401
+    monkeypatch.setenv("DATABASE_URL", "postgresql://usuario:senha-ficticia@host.invalid/db")
+
+    class PoolQuebrado:
+        async def open(self) -> None:
+            raise RuntimeError("senha-ficticia no erro")
+
+        async def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(status, "criar_pool", lambda url: PoolQuebrado())
+    res = await cliente_status.get("/status/hoje", headers=bearer(CHAVE_DO_STATUS))
+    assert res.status_code == 200
+    assert res.json()["ok"] is False and res.json()["detalhe"] == "falha ao consultar"
+    assert "senha-ficticia" not in res.text
