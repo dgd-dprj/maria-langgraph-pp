@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -103,6 +104,71 @@ def test_leitura_do_status_do_token(resposta: httpx.Response, ok: bool, detalhe:
     assert status._ler_status_do_token(resposta) == {"ok": ok, "detalhe": detalhe}
 
 
+AGORA = datetime(2026, 11, 30, 16, 0, tzinfo=UTC)
+
+
+def test_token_valido_mostra_a_data_de_expiracao() -> None:
+    corpo = {"dados": {"valido": True, "expirado": False, "revogado": False, "expiraEm": "2026-12-16T12:00:00Z"}}
+    assert status._ler_status_do_token(_resposta(200, corpo), AGORA) == {
+        "ok": True,
+        "detalhe": "token válido até 16/12/2026 (faltam 16 dias)",
+    }
+
+
+def test_expiracao_em_epoca_e_aceita_e_texto_estranho_e_ignorado() -> None:
+    epoca = int(datetime(2026, 12, 16, 12, tzinfo=UTC).timestamp())
+    em_epoca = _resposta(200, {"dados": {"valido": True, "expiraEm": epoca}})
+    assert status._ler_status_do_token(em_epoca, AGORA)["detalhe"] == "token válido até 16/12/2026 (faltam 16 dias)"
+    estranho = _resposta(200, {"dados": {"valido": True, "expiraEm": "segredo-no-campo"}})
+    assert status._ler_status_do_token(estranho, AGORA) == {"ok": True, "detalhe": "token válido"}
+
+
+@pytest.mark.parametrize(
+    ("resposta", "ok", "detalhe"),
+    [
+        (_resposta(200, {"dados": []}), True, "API respondeu"),
+        (_resposta(200, {"dados": [{"id": 1, "tipo": "Violência Doméstica"}]}), True, "API respondeu"),
+        (_resposta(200, {"outra": 1}), False, "API do Verde com formato inesperado"),
+        (_resposta(200), False, "API do Verde com resposta ilegível"),
+        (_resposta(500), False, "API do Verde com problema (HTTP 500)"),
+    ],
+)
+def test_leitura_do_plantao_vigente(resposta: httpx.Response, ok: bool, detalhe: str) -> None:
+    assert status._ler_plantao_vigente(resposta) == {"ok": ok, "detalhe": detalhe}
+
+
+class _VerdeFalso:
+    """Responde por caminho; guarda as URLs chamadas."""
+
+    def __init__(self, respostas: dict[str, httpx.Response]) -> None:
+        self.respostas = respostas
+        self.chamadas: list[str] = []
+
+    async def get(self, url: str, headers: dict[str, str]) -> httpx.Response:
+        self.chamadas.append(url)
+        for caminho, resposta in self.respostas.items():
+            if url.endswith(caminho):
+                return resposta
+        raise AssertionError(f"chamada inesperada: {url}")
+
+
+TOKEN_OK = _resposta(200, {"dados": {"valido": True, "expirado": False, "revogado": False}})
+PLANTAO_OK = _resposta(200, {"dados": []})
+
+
+async def test_verde_ok_precisa_da_api_e_do_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    falso = _VerdeFalso({"/plantao/vigente": PLANTAO_OK, "/autenticacao/token/status": TOKEN_OK})
+    monkeypatch.setattr(status, "obter_cliente_http", lambda: falso)
+    assert await status._consultar_verde() == {"ok": True, "detalhe": "API respondeu; token válido"}
+
+
+async def test_token_valido_mas_api_fora_deixa_o_verde_vermelho(monkeypatch: pytest.MonkeyPatch) -> None:
+    falso = _VerdeFalso({"/plantao/vigente": _resposta(503), "/autenticacao/token/status": TOKEN_OK})
+    monkeypatch.setattr(status, "obter_cliente_http", lambda: falso)
+    resultado = await status._consultar_verde()
+    assert resultado == {"ok": False, "detalhe": "API do Verde com problema (HTTP 503); token válido"}
+
+
 async def test_verde_sem_resposta_nao_vaza_a_excecao(monkeypatch: pytest.MonkeyPatch) -> None:
     class Cliente:
         async def get(self, url: str, headers: dict[str, str]) -> httpx.Response:
@@ -111,23 +177,17 @@ async def test_verde_sem_resposta_nao_vaza_a_excecao(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(status, "obter_cliente_http", lambda: Cliente())
     monkeypatch.setattr(verde, "VERDE_JWT_TOKEN", SEGREDO_DO_TOKEN)
     resultado = await status._consultar_verde()
-    assert resultado == {"ok": False, "detalhe": "sem resposta do Verde"}
+    assert resultado == {"ok": False, "detalhe": "sem resposta do Verde; sem resposta do Verde"}
     assert SEGREDO_DO_TOKEN not in str(resultado)
 
 
 async def test_verde_so_e_consultado_uma_vez_a_cada_30_segundos(monkeypatch: pytest.MonkeyPatch) -> None:
-    chamadas: list[str] = []
-
-    class Cliente:
-        async def get(self, url: str, headers: dict[str, str]) -> httpx.Response:
-            chamadas.append(url)
-            return _resposta(200, {"dados": {"valido": True}})
-
-    monkeypatch.setattr(status, "obter_cliente_http", lambda: Cliente())
+    falso = _VerdeFalso({"/plantao/vigente": PLANTAO_OK, "/autenticacao/token/status": TOKEN_OK})
+    monkeypatch.setattr(status, "obter_cliente_http", lambda: falso)
     assert (await status._consultar_verde())["ok"] is True
     assert (await status._consultar_verde())["ok"] is True
-    assert len(chamadas) == 1
-    assert chamadas[0].endswith("/autenticacao/token/status")
+    assert len(falso.chamadas) == 2  # uma rodada: plantão e token
+    assert {c.rsplit("/", 2)[-2] + "/" + c.rsplit("/", 1)[-1] for c in falso.chamadas} == {"plantao/vigente", "token/status"}
 
 
 async def test_banco_fora_nao_vaza_a_excecao(monkeypatch: pytest.MonkeyPatch) -> None:
