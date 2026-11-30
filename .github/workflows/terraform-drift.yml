@@ -26,6 +26,9 @@ permissions:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    # #500: a Virgínia será desligada; seu plan continua rodando, mas não deixa a execução vermelha.
+    # Para voltar a falhar, apague esta linha.
+    continue-on-error: ${{ !matrix.avisa }}
     strategy:
       fail-fast: false
       matrix:

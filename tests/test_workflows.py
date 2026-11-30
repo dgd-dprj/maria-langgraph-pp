@@ -512,6 +512,7 @@ def test_drift_cobre_o_sp_roda_por_agenda_e_avisa_so_o_sp_sem_mudar_o_resultado(
     assert "infra/terraform-sp/**" in gatilhos["push"]["paths"]
     matriz = workflow["jobs"]["plan"]["strategy"]["matrix"]["include"]
     assert {m["diretorio"]: m["avisa"] for m in matriz} == {"infra/terraform": False, "infra/terraform-sp": True}
+    assert workflow["jobs"]["plan"]["continue-on-error"] == "${{ !matrix.avisa }}"  # #500: Virgínia não falha
     passos = _passos("terraform-drift.yml", "plan")
     plan = next(p for p in passos if p.get("id") == "plan")["run"]
     assert "-detailed-exitcode" in plan and "-lock=false" in plan and "apply" not in plan

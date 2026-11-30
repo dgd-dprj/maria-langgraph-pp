@@ -75,9 +75,9 @@ variable "avisos_emails" {
 }
 
 variable "avisos_resumo_diario" {
-  description = "Liga o resumo diário em imagem (#587): layer do Pillow e as agendas (diária às 9h, mensal no dia 1º às 10h, de Brasília). Precisa do zip de scripts/construir_layer_pillow.sh em .build/."
+  description = "Liga o resumo diário em imagem (#587): layer do Pillow e as agendas (diária às 9h, mensal no dia 1º às 10h, de Brasília). O zip de scripts/construir_layer_pillow.sh em .build/ só é lido no apply (o plan do CI, sem o zip, não acusa drift)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "alarmes_infra" {
