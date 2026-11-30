@@ -59,3 +59,12 @@ def test_so_cloudwatch_e_budgets_da_propria_conta_publicam_no_topico() -> None:
     assert servicos == ["cloudwatch", "budgets"]
     assert alarmes.count('variable = "aws:SourceAccount"') == 2
     assert "subscriber_sns_topic_arns" in _texto("budget-ecr.tf")
+
+
+def test_a_layer_do_pillow_nao_quebra_nem_acusa_drift_no_plan_do_ci_sem_o_zip() -> None:
+    """#584: o plan agendado não tem `.build/pillow-layer.zip`; o hash tolera a falta e a layer ignora o zip."""
+    bot = _texto("avisos_bot.tf")
+    layer = bot[bot.index('resource "aws_lambda_layer_version" "pillow"') :]
+    layer = layer[: layer.index("\n}\n")]
+    assert "try(filebase64sha256(" in layer and "ignore_changes = [filename, source_code_hash]" in layer
+    assert re.search(r'variable "avisos_resumo_diario".*?default\s*=\s*true', _texto("variables.tf"), re.S)
