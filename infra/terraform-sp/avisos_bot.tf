@@ -72,3 +72,21 @@ output "avisos_bot_url" {
   value       = aws_lambda_function_url.avisos_bot.function_url
   description = "URL do webhook do bot do Telegram (setWebhook, com o secret_token)."
 }
+
+# URL com autorização NONE só responde se a política da função liberar as duas ações para qualquer um; sem isto, 403.
+resource "aws_lambda_permission" "avisos_bot_url" {
+  statement_id           = "AllowPublicFunctionUrl"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.avisos_bot.function_name
+  principal              = "*"
+  function_url_auth_type = "NONE"
+}
+
+# O provider 5.x ainda não tem a condição `lambda:InvokedViaFunctionUrl`; a defesa continua sendo o segredo do webhook e o chat_id
+# conferidos no handler (uma invocação direta sem o segredo também não responde nada).
+resource "aws_lambda_permission" "avisos_bot_invoke" {
+  statement_id  = "AllowPublicInvokeViaFunctionUrl"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.avisos_bot.function_name
+  principal     = "*"
+}
