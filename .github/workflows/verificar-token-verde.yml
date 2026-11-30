@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       testar_aviso:
-        description: "Só envia o e-mail de teste do aviso (#571): não consulta o Verde, não renova e não mexe em segredo nem em serviço"
+        description: "Só envia o aviso de teste (#571, #577): não consulta o Verde, não renova e não mexe em segredo nem em serviço"
         type: boolean
         default: false
 

@@ -93,3 +93,17 @@ output "avisos_topic_arn" {
   value       = aws_sns_topic.avisos.arn
   description = "ARN do tópico de avisos da equipe (variável de repositório AVISOS_TOPIC_ARN do GitHub)."
 }
+
+# #579: a Maria de produção publica no tópico (Verde fora e handoff por erro). Só a task role de produção.
+data "aws_iam_policy_document" "avisos_publicar_prod" {
+  statement {
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.avisos.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "avisos_publicar_prod" {
+  name   = "publicar-avisos-da-equipe"
+  role   = aws_iam_role.task_prod.id
+  policy = data.aws_iam_policy_document.avisos_publicar_prod.json
+}

@@ -4,7 +4,7 @@ Roda como último passo do `verificar-token-verde.yml`, só com a biblioteca pad
 `maria-email-nudecon` com o campo `aviso` (modelo neutro, sem a marca do NUDECON).
 
 Entrada (variáveis de ambiente): `AMBIENTE`, `STATUS_DO_JOB` (`success` ou `failure`), `URL_DA_EXECUCAO`,
-`EMAIL_AVISO_URL` e `EMAIL_AVISO_API_KEY`; `TESTE_AVISO=true` (com `ID_DA_EXECUCAO`) manda só um e-mail de teste,
+`EMAIL_AVISO_URL` e `EMAIL_AVISO_API_KEY`; `TESTE_AVISO=true` (com `ID_DA_EXECUCAO`) manda só um aviso de teste,
 sem renovar nada; e, no diretório atual, os arquivos que o passo de renovação deixa:
 `etapa.txt` (etapa em andamento) e `renovado.json` (só existe se o token foi renovado e gravado).
 
@@ -74,7 +74,7 @@ def montar_aviso_de_teste(ambiente: str, id_da_execucao: str, url_da_execucao: s
         "aviso": {
             "assunto": f"Teste do aviso do token do Verde ({nome})",
             "titulo": "Teste do aviso do token do Verde",
-            "texto": "Este é um e-mail de teste do aviso de renovação. Nenhum token foi consultado nem renovado.",
+            "texto": "Este é um aviso de teste da renovação do token. Nenhum token foi consultado nem renovado.",
         },
     }
 
