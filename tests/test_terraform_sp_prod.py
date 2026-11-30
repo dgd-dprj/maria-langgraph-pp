@@ -53,8 +53,9 @@ def test_as_chaves_de_segredo_da_producao_sao_as_da_producao_da_virginia() -> No
     """Uma chave faltando no segredo derruba a task ao subir; ficar igual à Virgínia evita surpresa no corte."""
     sp = _chaves_de_segredos(_texto(SP / "prod.tf"))
     virginia = _chaves_de_segredos(_texto(VIRGINIA / "ecs.tf"))
-    assert sp == virginia
-    assert len(sp) == 2
+    # #581: SP tem, além das duas listas da Virgínia, a do STATUS_API_KEY (segredo próprio, só em SP).
+    assert sp[:2] == virginia
+    assert sp[2:] == [["STATUS_API_KEY"]]
 
 
 def test_a_esteira_pode_redeployar_e_ler_o_segredo_da_producao_em_sp() -> None:

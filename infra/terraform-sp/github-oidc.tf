@@ -36,6 +36,12 @@ data "aws_iam_policy_document" "github_actions_deploy_sp" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.app.arn, aws_secretsmanager_secret.app_prod.arn]
   }
+  # #577: o último passo do verificar-token-verde.yml publica o aviso da equipe neste tópico.
+  statement {
+    sid       = "PublicarAvisosDaEquipe"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.avisos.arn]
+  }
   statement {
     sid       = "GravarTokenDoVerdeSp"
     actions   = ["secretsmanager:PutSecretValue"]

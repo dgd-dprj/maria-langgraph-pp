@@ -16,7 +16,7 @@ Todo o código de chamada ao Verde mora em `src/maria/integracoes/verde.py`, sob
 
 ### Aviso por e-mail a cada renovação e a cada falha (#571)
 
-O último passo do workflow (`scripts/avisar_token_verde.py`) chama a função `maria-email-nudecon` com o campo `aviso` (modelo neutro, sem a marca do NUDECON) e manda um e-mail ao Ícaro **só** quando o token foi renovado ou quando o job falhou; token saudável não manda nada. O e-mail leva o ambiente, o resultado, a nova expiração (na renovação), a etapa em que falhou (na falha) e o link da execução, nunca o token. O `protocolo` (`TOKEN-VERDE-<AMBIENTE>-<RENOVADO|FALHA>-<AAAAMMDD>`) é a chave de idempotência da função: no máximo um e-mail por ambiente, resultado e dia. O passo é `continue-on-error`: se o aviso não sair, o resultado do job continua o da renovação, e o erro aparece só como aviso no log. A URL e a chave da função vêm dos secrets do repositório `EMAIL_AVISO_URL` e `EMAIL_AVISO_API_KEY`. A função precisa estar na versão com o campo `aviso` (maria-email-nudecon#15); antes disso ela devolve 400 e o aviso não sai. **Para testar o caminho sem renovar nada:** rode o workflow à mão (`workflow_dispatch`) com `testar_aviso` marcado; ele pula a consulta ao Verde e a renovação e só manda um e-mail de teste por ambiente (o `protocolo` leva o id da execução, então dá para repetir no mesmo dia).
+O último passo do workflow (`scripts/avisar_token_verde.py`) chama a função `maria-email-nudecon` com o campo `aviso` (modelo neutro, sem a marca do NUDECON) e manda um e-mail ao Ícaro **só** quando o token foi renovado ou quando o job falhou; token saudável não manda nada. O e-mail leva o ambiente, o resultado, a nova expiração (na renovação), a etapa em que falhou (na falha) e o link da execução, nunca o token. O `protocolo` (`TOKEN-VERDE-<AMBIENTE>-<RENOVADO|FALHA>-<AAAAMMDD>`) é a chave de idempotência da função: no máximo um e-mail por ambiente, resultado e dia. O passo é `continue-on-error`: se o aviso não sair, o resultado do job continua o da renovação, e o erro aparece só como aviso no log. A URL e a chave da função vêm dos secrets do repositório `EMAIL_AVISO_URL` e `EMAIL_AVISO_API_KEY`. A função precisa estar na versão com o campo `aviso` (maria-email-nudecon#15); antes disso ela devolve 400 e o aviso não sai. **Para testar o caminho sem renovar nada:** rode o workflow à mão (`workflow_dispatch`) com `testar_aviso` marcado; ele pula a consulta ao Verde e a renovação e só manda um aviso de teste por ambiente (o `protocolo` leva o id da execução, então dá para repetir no mesmo dia).
 
 ### O container só lê o token quando inicia (#316)
 
@@ -41,6 +41,16 @@ Foi o incidente de 2026-10-22 e 23 (#308): a renovação rodou, o redeploy travo
 4. Confirme nos logs que as consultas voltaram: o evento `verde_chamada` com `resultado = 'sucesso'` depois do horário do reinício, e nenhum `status = 401`.
 
 Esse workflow é o único "dono" da renovação — a aplicação nunca se auto-renova em runtime. Motivo: o serviço roda com múltiplas tasks ECS lendo o MESMO token; se 2 tasks tentassem renovar ao mesmo tempo, a primeira invalidaria o token na hora (regra da própria Verde) e a segunda colidiria. Um único processo agendado como dono evita essa corrida — as tasks só LEEM o token (no boot), nunca escrevem.
+
+## Avisos da equipe no Telegram — issue #577
+
+O último passo do `verificar-token-verde.yml` publica o aviso (renovação ou falha) num tópico SNS de SP (`maria-langgraph-pp-avisos-sp`), pela função única `scripts/avisos.py`. O tópico entrega ao grupo da equipe no Telegram (Lambda `maria-langgraph-pp-avisos-telegram-sp`, código em `infra/terraform-sp/lambdas/avisos_telegram/`) e aos e-mails em `var.avisos_emails`. O ARN do tópico vai na variável do repositório `AVISOS_TOPIC_ARN`; vazia, o passo só manda o e-mail da #571.
+
+- Token do bot e `chat_id` ficam no segredo `maria-langgraph-pp-avisos/telegram` (JSON com `token` e `chat_id`), gravado com `aws secretsmanager put-secret-value`; nunca no código, no Terraform nem no GitHub.
+- A mensagem leva só ambiente, resultado, expiração, etapa e link da execução; nunca token, client id nem corpo do Verde.
+- Para avisar de outro problema, chame `avisos.publicar(...)`; para um destino novo, assine o tópico.
+- **A Maria também avisa (#579, só produção):** `src/maria/shared/avisos_equipe.py` publica no mesmo tópico quando o Verde falha de vez (401, 403, 5xx ou sem resposta nas 3 tentativas) e quando um atendimento termina no humano por `erro_interno`, `falha_cadastro`, `falha_encaminhamento` ou `falha_envio_email`. No máximo 1 aviso a cada 30 min por tipo (o seguinte conta as ocorrências) e um aviso "Verde voltou ao normal". Só com `AVISOS_TOPIC_ARN` e `MARIA_AMBIENTE=producao`; o release não avisa. Nunca leva `chatId` nem dado do assistido.
+- Teste do canal: `workflow_dispatch` com `testar_aviso`.
 
 ## Erros: distinguir "não encontrado" de "token/infra quebrado" — issue #112
 
@@ -161,6 +171,10 @@ Devolve em **ordem de prioridade** — o código sempre usa `orgaos[0]`. Código
 Usado pelo subgrafo `src/maria/subgrafos/cadastro_pessoa/` quando o CPF informado não tem cadastro no Verde (depois de esgotar as tentativas de busca por CPF). `endereco` vem do subgrafo `src/maria/subgrafos/coletar_endereco/` (issue #176), embutido dentro do cadastro — **achado ao vivo**: pessoa cadastrada sem endereço pode não ter órgão disponível na consulta de violência doméstica (a consulta de órgão parece depender do endereço cadastrado), mesmo em casos que teriam fallback com endereço presente. `coletar_endereco` consulta `GET /cep/{cep}` primeiro e só pergunta os campos que a Verde não devolveu em texto (ver seção acima) — número e complemento nunca vêm do CEP, sempre perguntados.
 
 `CadastrarPessoaDTO` completo também aceita telefones, gênero, nacionalidade e representante legal — nenhum desses é enviado ainda (decisão registrada na issue #171: chatbot não pede esses dados por enquanto, fica pra melhoria futura).
+
+## Comando `/status` no Telegram (issue #581)
+
+No grupo "Monitoramento Maria CRC", `/status` responde se a produção, o banco e o Verde estão de pé. A Lambda do bot (`infra/terraform-sp/lambdas/avisos_bot/`) só atende com o segredo do webhook e o `chat_id` do grupo certos; chama `/health` e `GET /status/dependencias` (Bearer `STATUS_API_KEY`, rota que não existe sem a chave). O Verde é consultado só por `GET /autenticacao/token/status` (leitura), com cache de 30 s. A resposta leva só ✅/❌ e texto fixo. Rollout: ver o cabeçalho de `infra/terraform-sp/avisos_bot.tf` (apply em duas etapas, `setWebhook` pelo Ícaro).
 
 ## RDS Proxy tem allowlist própria — achado configurando o Grafana (issue #83)
 

@@ -78,6 +78,7 @@ data "aws_iam_policy_document" "exec_secrets_prod" {
     resources = [
       aws_secretsmanager_secret.app_prod.arn,
       aws_secretsmanager_secret.email_nudecon_prod.arn,
+      aws_secretsmanager_secret.status_api.arn,
     ]
   }
 }
@@ -142,6 +143,8 @@ resource "aws_ecs_task_definition" "api_prod" {
       # fluxos em teste (maria/fluxos/__init__.py), e a produção nunca pode herdá-lo. Um teste confere este valor.
       { name = "MARIA_AMBIENTE", value = "producao" },
       { name = "VERDE_SEGREDO_ID", value = aws_secretsmanager_secret.app_prod.arn },
+      # #579: tópico de avisos da equipe (Verde fora e handoff por erro). Só a produção avisa; o release não tem a variável.
+      { name = "AVISOS_TOPIC_ARN", value = aws_sns_topic.avisos.arn },
     ]
     secrets = concat([
       for k in ["VERDE_API_URL", "VERDE_JWT_TOKEN", "VERDE_CLIENT_ID", "DATABASE_URL", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "API_KEY"] :
@@ -149,6 +152,10 @@ resource "aws_ecs_task_definition" "api_prod" {
       ], [
       for k in ["EMAIL_NUDECON_URL", "EMAIL_NUDECON_API_KEY"] :
       { name = k, valueFrom = "${aws_secretsmanager_secret.email_nudecon_prod.arn}:${k}::" }
+      ], [
+      # #581: chave de GET /status/dependencias. O segredo precisa ter o valor ANTES desta revisão da tarefa (avisos_bot.tf).
+      for k in ["STATUS_API_KEY"] :
+      { name = k, valueFrom = "${aws_secretsmanager_secret.status_api.arn}:${k}::" }
     ])
     logConfiguration = {
       logDriver = "awslogs"
