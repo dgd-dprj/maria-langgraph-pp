@@ -187,6 +187,10 @@ Cada comando tem um papel: `/status` é só a **saúde da infra** (Produção, B
 
 `GET /status/hoje` devolve a parcial de hoje; com `?dia=AAAA-MM-DD` ou `?mes=AAAA-MM`, o período fechado de Brasília (parâmetro mal escrito, no futuro, ou `dia` junto com `mes`: 400). A Lambda do bot desenha o PNG com Pillow (`painel.py`, sem Bedrock: os números são os do banco) e envia por `sendPhoto`. Sem o Pillow na Lambda, tudo sai em texto. A layer do Pillow e as agendas ficam desligadas por padrão (`avisos_resumo_diario = false`): `scripts/construir_layer_pillow.sh` gera o zip (cerca de 8 MB) e o apply é só com `-target` e OK escrito. Só contagens: nenhum dado de assistido entra na imagem.
 
+### Aviso de drift do Terraform de SP (issue #584)
+
+O `terraform-drift.yml` agora roda o `plan` (só leitura, `-lock=false`, nunca aplica) da Virgínia e de SP, por push e todo dia às 8h de Brasília. No SP, `scripts/avisar_drift.py` publica no tópico de avisos: **Drift no Terraform de SP** quando o plan tem diferença (contagem por ação e endereço dos recursos, sem chave nem valor) e **o plan falhou** quando ele não termina; plan limpo não avisa. A Virgínia (legado) segue só falhando o check. O papel OIDC precisa ler os recursos de SP; se faltar permissão, o aviso diário será o "plan falhou".
+
 ### Alarmes de infra no grupo (issue #583)
 
 Três alarmes do CloudWatch de produção em SP publicam no tópico de avisos, na entrada em alarme e na volta ao normal: **Produção sem tarefa rodando** (`api-prod-sp` com 0 tarefas por 5 minutos), **Banco de produção com pouco espaço** (livre abaixo de `alarme_banco_espaco_livre_gib`, padrão 4 GiB) e **Banco de produção com CPU alta** (acima de `alarme_banco_cpu_percentual`, padrão 80%, por 10 minutos). O orçamento de US$ 20 do ECR também publica no tópico. A política do tópico deixa só o CloudWatch e o Budgets da própria conta publicarem. A Lambda do Telegram entende o JSON do alarme e o texto do Budgets. Apply só por `-target` e com OK escrito.
