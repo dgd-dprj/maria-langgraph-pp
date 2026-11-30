@@ -78,6 +78,7 @@ data "aws_iam_policy_document" "exec_secrets_prod" {
     resources = [
       aws_secretsmanager_secret.app_prod.arn,
       aws_secretsmanager_secret.email_nudecon_prod.arn,
+      aws_secretsmanager_secret.status_api.arn,
     ]
   }
 }
@@ -151,6 +152,10 @@ resource "aws_ecs_task_definition" "api_prod" {
       ], [
       for k in ["EMAIL_NUDECON_URL", "EMAIL_NUDECON_API_KEY"] :
       { name = k, valueFrom = "${aws_secretsmanager_secret.email_nudecon_prod.arn}:${k}::" }
+      ], [
+      # #581: chave de GET /status/dependencias. O segredo precisa ter o valor ANTES desta revisão da tarefa (avisos_bot.tf).
+      for k in ["STATUS_API_KEY"] :
+      { name = k, valueFrom = "${aws_secretsmanager_secret.status_api.arn}:${k}::" }
     ])
     logConfiguration = {
       logDriver = "awslogs"
