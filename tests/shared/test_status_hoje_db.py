@@ -1,5 +1,7 @@
 """`GET /status/hoje` (issue #595) contra um Postgres de verdade: a janela do dia de Brasília e os agregados."""
 
+from datetime import timedelta
+
 import psycopg
 import pytest
 from psycopg.rows import TupleRow
@@ -49,3 +51,7 @@ async def test_parcial_do_dia_conta_so_hoje_em_brasilia(banco_de_negocio: psycop
     assert resultado["errosDoSistema"] == {"total": 1, "porMotivo": {"falha_infra_verde": 1}}
     assert resultado["tokens"] == 3
     assert "chat" not in str(resultado)
+    # O dia fechado (`?dia=`, resumo diário #587): ontem só tem o atendimento de 23:59 e o redirecionamento de 23:59.
+    ontem = status.janela_do_dia()[0].date() - timedelta(days=1)
+    anterior = await status._consultar_hoje(ontem)
+    assert anterior["total"] == 1 and anterior["voltaramParaTykhe"] == {"total": 1, "porTipoCaso": {"outros": 1}}

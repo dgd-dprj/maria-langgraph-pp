@@ -16,8 +16,10 @@ import contextlib
 import os
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import time as hora_do_dia
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import psycopg
@@ -41,15 +43,15 @@ FUSO_DO_DIA = "America/Sao_Paulo"
 # #595: os que voltaram para a Tykhe (`redirecionado` + `tipoCaso`) não criam atendimento; a tabela guarda só data e tipoCaso.
 SQL_REDIRECIONADOS_HOJE = """
 SELECT tipo_caso, count(*) AS total FROM redirecionamentos_tykhe
-WHERE criado_em >= (date_trunc('day', now() AT TIME ZONE %s) AT TIME ZONE %s)
+WHERE criado_em >= %s AND criado_em < %s
 GROUP BY 1
 """
-# Só agregados: `chat_id` nunca é lido. O dia é o de Brasília (00:00 até agora), sobre os atendimentos criados nele.
+# Só agregados: `chat_id` nunca é lido. O dia é o de Brasília (00:00 até 24:00), sobre os atendimentos criados nele.
 SQL_HOJE = """
 SELECT flow_id::text AS fluxo, status_final, destino, motivo_handoff, count(*) AS total,
        coalesce(sum(tokens_total), 0) AS tokens
 FROM atendimentos
-WHERE criado_em >= (date_trunc('day', now() AT TIME ZONE %s) AT TIME ZONE %s)
+WHERE criado_em >= %s AND criado_em < %s
 GROUP BY 1, 2, 3, 4
 """
 
@@ -209,19 +211,28 @@ def resumir_hoje(linhas: list[dict[str, Any]], redirecionados: list[dict[str, An
     }
 
 
-async def _consultar_hoje() -> dict[str, Any]:
+def janela_do_dia(dia: date | None = None) -> tuple[datetime, datetime]:
+    """Início e fim (exclusivo) do dia de Brasília; sem `dia`, o de hoje."""
+    fuso = ZoneInfo(FUSO_DO_DIA)
+    dia = dia or datetime.now(fuso).date()
+    inicio = datetime.combine(dia, hora_do_dia.min, tzinfo=fuso)
+    return inicio, datetime.combine(dia + timedelta(days=1), hora_do_dia.min, tzinfo=fuso)
+
+
+async def _consultar_hoje(dia: date | None = None) -> dict[str, Any]:
     url = os.environ.get("DATABASE_URL")
     if not url:
         return {"ok": False, "detalhe": "banco não configurado"}
+    janela = janela_do_dia(dia)
     pool = criar_pool(url)
     try:
         async with asyncio.timeout(PRAZO_HOJE_S):
             await pool.open()
             async with pool.connection() as conexao:
-                cursor = await conexao.execute(SQL_HOJE, (FUSO_DO_DIA,) * 2)
+                cursor = await conexao.execute(SQL_HOJE, janela)
                 linhas = await cursor.fetchall()
                 try:
-                    cursor = await conexao.execute(SQL_REDIRECIONADOS_HOJE, (FUSO_DO_DIA,) * 2)
+                    cursor = await conexao.execute(SQL_REDIRECIONADOS_HOJE, janela)
                     redirecionados = await cursor.fetchall()
                 except psycopg.errors.UndefinedTable:
                     redirecionados = []  # ainda nenhum redirecionamento registrado desde o deploy: a tabela nasce no primeiro
@@ -235,8 +246,24 @@ async def _consultar_hoje() -> dict[str, Any]:
             await pool.close()
 
 
-async def _hoje(_ctx: Contexto) -> Resposta:
-    return Resposta(200, {"lidoEm": datetime.now(UTC).isoformat(), **await _consultar_hoje()})
+async def _hoje(ctx: Contexto) -> Resposta:
+    """Sem parâmetro, o dia de hoje; com `?dia=AAAA-MM-DD`, aquele dia fechado (o resumo diário, #587). Dia futuro ou mal escrito: 400."""
+    dia = None
+    if "dia" in ctx.consulta:
+        try:
+            dia = date.fromisoformat(str(ctx.consulta["dia"]))
+        except ValueError:
+            return Resposta(400, {"erro": "dia deve ser AAAA-MM-DD"})
+        if dia > datetime.now(ZoneInfo(FUSO_DO_DIA)).date():
+            return Resposta(400, {"erro": "dia no futuro"})
+    return Resposta(
+        200,
+        {
+            "lidoEm": datetime.now(UTC).isoformat(),
+            "dia": (dia or datetime.now(ZoneInfo(FUSO_DO_DIA)).date()).isoformat(),
+            **await _consultar_hoje(dia),
+        },
+    )
 
 
 async def _dependencias(_ctx: Contexto) -> Resposta:
