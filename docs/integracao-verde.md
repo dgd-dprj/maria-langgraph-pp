@@ -174,7 +174,7 @@ Usado pelo subgrafo `src/maria/subgrafos/cadastro_pessoa/` quando o CPF informad
 
 ## Comando `/status` no Telegram (issue #581)
 
-No grupo "Monitoramento Maria CRC", `/status` responde se a produção, o banco e o Verde estão de pé. A Lambda do bot (`infra/terraform-sp/lambdas/avisos_bot/`) só atende com o segredo do webhook e o `chat_id` do grupo certos; chama `/health` e `GET /status/dependencias` (Bearer `STATUS_API_KEY`, rota que não existe sem a chave). O Verde é consultado só por `GET /autenticacao/token/status` (leitura), com cache de 30 s. A resposta leva só ✅/❌ e texto fixo. Rollout: ver o cabeçalho de `infra/terraform-sp/avisos_bot.tf` (apply em duas etapas, `setWebhook` pelo Ícaro).
+No grupo "Monitoramento Maria CRC", `/status` responde se a produção, o banco e o Verde estão de pé. A Lambda do bot (`infra/terraform-sp/lambdas/avisos_bot/`) só atende com o segredo do webhook e o `chat_id` do grupo certos; chama `/health` e `GET /status/dependencias` (Bearer `STATUS_API_KEY`, rota que não existe sem a chave). O Verde é consultado por duas leituras sem dado de pessoa, com cache de 30 s: `GET /plantao/vigente` (prova que a API responde de verdade; lista vazia também é 200) e `GET /autenticacao/token/status` (token válido, com a data de expiração e os dias que faltam). A resposta leva só ✅/❌ e texto fixo. Rollout: ver o cabeçalho de `infra/terraform-sp/avisos_bot.tf` (apply em duas etapas, `setWebhook` pelo Ícaro).
 
 ## RDS Proxy tem allowlist própria — achado configurando o Grafana (issue #83)
 
