@@ -95,6 +95,68 @@ def test_ci_constroi_a_imagem_e_confere_o_health() -> None:
     assert "/health" in comandos
 
 
+def test_ponta_a_ponta_nunca_sai_do_simulado() -> None:
+    # #502: o job conversa com a Maria inteira, mas nunca com o Verde de homologação
+    # (cópia de dados reais) nem com o Bedrock: sem credencial da AWS e sem token do Verde.
+    job = _carregar("ci.yml")["jobs"]["ponta_a_ponta"]
+    texto = json.dumps(job)
+    assert "configure-aws-credentials" not in texto
+    assert "secrets." not in texto
+    assert job["defaults"]["run"]["shell"] == "bash", "sem o bash explícito, a falha do roteiro some no `| tee`"
+    comandos = "\n".join(passo.get("run", "") for passo in job["steps"])
+    assert "fluxos_ponta_a_ponta.py --grupo falha-encaminhamento" in comandos
+    assert "modo mock" in comandos
+
+    raiz = WORKFLOWS.parent.parent
+    base = yaml.safe_load((raiz / "docker-compose.yml").read_text(encoding="utf-8"))
+    override = yaml.safe_load((raiz / "docker-compose.ponta-a-ponta.yml").read_text(encoding="utf-8"))
+    ambiente = {**base["services"]["app"]["environment"], **override["services"]["app"]["environment"]}
+    assert ambiente["APP_ENV"].endswith("test}"), "APP_ENV=test liga a IA e o e-mail simulados"
+    assert not [nome for nome in ambiente if nome.startswith(("VERDE_", "AWS_", "EMAIL_NUDECON_"))]
+    assert "volumes" not in override["services"]["app"], "nenhuma credencial montada no container"
+
+
+def test_codeql_analisa_python_e_os_workflows() -> None:
+    job = _carregar("codeql.yml")["jobs"]["analisar"]
+    assert set(job["strategy"]["matrix"]["linguagem"]) == {"python", "actions"}
+    assert job["permissions"]["security-events"] == "write"
+
+
+def test_depuracao_so_roda_em_falha_de_pr_do_proprio_repositorio() -> None:
+    # #503: o workflow_run tem acesso à AWS e roda o código do PR; nunca para fork, nunca abre PR.
+    workflow = _carregar("depuracao.yml")
+    assert _gatilhos(workflow)["workflow_run"] == {"workflows": ["CI"], "types": ["completed"]}
+    job = workflow["jobs"]["investigar"]
+    condicao = " ".join(job["if"].split())
+    assert "github.event.workflow_run.conclusion == 'failure'" in condicao
+    assert "github.event.workflow_run.head_repository.full_name == github.repository" in condicao
+    assert job["permissions"] == {"contents": "read", "actions": "read", "issues": "write", "id-token": "write"}
+    assert "pull-requests" not in job["permissions"], "a rotina não abre PR"
+    texto = json.dumps(job)
+    assert "AWS_ROLE_ARN_NICOLE" in texto and "sa-east-1" in texto
+    assert "secrets." not in texto
+
+
+def test_qa_da_staging_roda_depois_da_publicacao_e_so_le_a_aws() -> None:
+    # #502, parte C: depois do "Deploy — release (homolog)" da staging, com sucesso; a chave do release vem do
+    # segredo RELEASE_API_KEY, que só vai para o passo do QA e nunca é impressa.
+    workflow = _carregar("qa-staging.yml")
+    assert _gatilhos(workflow)["workflow_run"] == {
+        "workflows": ["Deploy — release (homolog)"],
+        "types": ["completed"],
+        "branches": ["staging"],
+    }
+    job = workflow["jobs"]["qa"]
+    assert "github.event.workflow_run.conclusion == 'success'" in job["if"]
+    assert job["permissions"] == {"contents": "read", "actions": "read", "pull-requests": "write", "id-token": "write"}
+    passos = {p.get("name") or p.get("uses", ""): p for p in job["steps"]}
+    assert passos["QA do release"]["env"]["RELEASE_API_KEY"] == "${{ secrets.RELEASE_API_KEY }}"
+    assert sum("secrets." in json.dumps(p) for p in job["steps"]) == 1, "o segredo vai só para o passo do QA"
+    texto = json.dumps(job)
+    assert "vars.AWS_ROLE_ARN }}" in texto and "sa-east-1" in texto
+    assert (WORKFLOWS.parent.parent / "scripts" / "qa" / "qa_staging.py").is_file()
+
+
 def test_nenhum_workflow_usa_node_para_a_aplicacao() -> None:
     for nome in ("ci.yml", "deploy-prod.yml", "deploy-release.yml"):
         texto = (WORKFLOWS / nome).read_text(encoding="utf-8")
@@ -259,6 +321,63 @@ def test_token_saudavel_nao_pede_deploy(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert "token saudável" in saida
 
 
+def test_renovacao_registra_a_expiracao_nova_e_nunca_o_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #571: o passo de aviso lê `renovado.json`; ele só existe se o token foi renovado e gravado.
+    codigo, _, _ = _renovar(monkeypatch, tmp_path, capsys)
+    assert codigo == 0
+    assert json.loads((tmp_path / "renovado.json").read_text(encoding="utf-8")) == {"expiraEm": "2026-11-30T09:28:22-03:00"}
+    assert TOKEN_NOVO not in (tmp_path / "renovado.json").read_text(encoding="utf-8")
+
+
+def test_token_saudavel_nao_deixa_renovado_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _renovar(monkeypatch, tmp_path, capsys, dias=20)
+    assert not (tmp_path / "renovado.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "etapa"),
+    [
+        ({"grava": False}, "gravação do token novo no Secrets Manager"),
+        ({"estabiliza": False}, "espera do serviço estabilizar"),
+        ({"deploys_depois": (DEPLOY_VELHO,)}, "conferência do deploy novo"),
+    ],
+)
+def test_a_falha_deixa_a_etapa_para_o_aviso(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], kwargs: dict[str, Any], etapa: str
+) -> None:
+    codigo, _, _ = _renovar(monkeypatch, tmp_path, capsys, **kwargs)
+    assert codigo == 1
+    assert (tmp_path / "etapa.txt").read_text(encoding="utf-8") == etapa
+
+
+def test_o_aviso_roda_depois_da_renovacao_sem_mudar_o_resultado_do_job() -> None:
+    passos = _passos("verificar-token-verde.yml", "verificar")
+    renovar = next(p for p in passos if p.get("id") == "renovar")
+    aviso = next(p for p in passos if "Avisar por e-mail" in p.get("name", ""))
+    assert passos.index(aviso) > passos.index(renovar)
+    assert aviso["if"] == "always()"  # roda também quando a renovação falhou
+    assert aviso["continue-on-error"] is True  # o aviso nunca troca o resultado do job
+    assert aviso["env"]["STATUS_DO_JOB"] == "${{ job.status }}"
+    assert aviso["env"]["EMAIL_AVISO_URL"] == "${{ secrets.EMAIL_AVISO_URL }}"
+    assert aviso["env"]["EMAIL_AVISO_API_KEY"] == "${{ secrets.EMAIL_AVISO_API_KEY }}"
+    assert aviso["run"] == "python3 scripts/avisar_token_verde.py"
+
+
+def test_workflow_dispatch_tem_o_modo_de_teste_do_aviso_que_nao_renova() -> None:
+    wf = _carregar("verificar-token-verde.yml")
+    entrada = _gatilhos(wf)["workflow_dispatch"]["inputs"]["testar_aviso"]
+    assert entrada["type"] == "boolean" and entrada["default"] is False
+    passos = _passos("verificar-token-verde.yml", "verificar")
+    renovar = next(p for p in passos if p.get("id") == "renovar")
+    assert renovar["if"] == "${{ !inputs.testar_aviso }}"  # no teste, nada é consultado nem renovado
+    aviso = next(p for p in passos if "Avisar por e-mail" in p.get("name", ""))
+    assert aviso["env"]["TESTE_AVISO"] == "${{ inputs.testar_aviso }}"
+
+
 # --- Conferência do token do Verde depois do deploy (#298) ---
 
 
@@ -292,3 +411,78 @@ def test_verificar_token_verde_usa_o_mesmo_script_da_conferencia() -> None:
     renovacao = next(p for p in passos if "Checar e renovar" in p.get("name", ""))["run"]
     assert "from conferir_token_verde import" in renovacao
     assert '"/autenticacao/token/status"' not in renovacao  # a consulta de status saiu do corpo inline
+
+
+def test_release_publica_e_redeploya_so_em_sao_paulo() -> None:
+    # #463: a Virgínia saiu na #500; o release roda no cluster e no service de São Paulo.
+    env = _carregar("deploy-release.yml")["env"]
+    assert env["AWS_REGION"] == "sa-east-1"
+    assert env["ECR_REPO"] == "185327115563.dkr.ecr.sa-east-1.amazonaws.com/maria-langgraph-pp"
+    assert (env["ECS_CLUSTER"], env["ECS_SERVICE"]) == ("maria-langgraph-pp-sp", "api-release-sp")
+    texto = (WORKFLOWS / "deploy-release.yml").read_text(encoding="utf-8")
+    assert "us-east-1" not in texto.replace("Virgínia", "")
+
+
+def test_release_nao_redeploya_com_desired_count_zero() -> None:
+    passos = _passos("deploy-release.yml", "deploy")
+    forcar = next(p for p in passos if "Forçar novo deployment" in p.get("name", ""))["run"]
+    assert "desiredCount" in forcar and "-gt 0" in forcar
+
+
+def test_verificar_token_usa_a_regiao_de_cada_ambiente() -> None:
+    job = _carregar("verificar-token-verde.yml")["jobs"]["verificar"]
+    por_ambiente = {m["ambiente"]: m for m in job["strategy"]["matrix"]["include"]}
+    assert por_ambiente["prod"] == {
+        "ambiente": "prod",
+        "ecs_service": "api-prod-sp",
+        "ecs_cluster": "maria-langgraph-pp-sp",
+        "aws_region": "sa-east-1",
+    }
+    assert por_ambiente["release"] == {
+        "ambiente": "release",
+        "ecs_service": "api-release-sp",
+        "ecs_cluster": "maria-langgraph-pp-sp",
+        "aws_region": "sa-east-1",
+    }
+    assert "${{ matrix.aws_region }}" in str(job["steps"])
+
+
+def test_producao_publica_e_redeploya_so_em_sao_paulo() -> None:
+    # #509: depois do corte a produção roda no cluster e no service de São Paulo; a Virgínia saiu.
+    env = _carregar("deploy-prod.yml")["env"]
+    assert env["AWS_REGION"] == "sa-east-1"
+    assert env["ECR_REPO"] == "185327115563.dkr.ecr.sa-east-1.amazonaws.com/maria-langgraph-pp"
+    assert (env["ECS_CLUSTER"], env["ECS_SERVICE"]) == ("maria-langgraph-pp-sp", "api-prod-sp")
+    texto = (WORKFLOWS / "deploy-prod.yml").read_text(encoding="utf-8")
+    assert "us-east-1" not in texto.replace("Virgínia", "")
+
+
+def test_producao_nao_redeploya_com_desired_count_zero() -> None:
+    passos = _passos("deploy-prod.yml", "deploy")
+    forcar = next(p for p in passos if "Forçar novo deployment" in p.get("name", ""))["run"]
+    assert "desiredCount" in forcar and "-gt 0" in forcar
+
+
+def test_ci_confere_a_versao_dos_fluxos_so_nos_prs_para_a_develop() -> None:
+    # #542: o PR que muda um fluxo precisa de "Solicitado por" e "Resumo da mudança". Não é check obrigatório do ruleset.
+    job = _carregar("ci.yml")["jobs"]["versao-dos-fluxos"]
+    assert job["if"] == "github.base_ref == 'develop'"
+    texto = str(job["steps"])
+    assert "base.sha" in texto and "verificar-pr" in texto
+    # O corpo do PR vai por variável de ambiente, nunca interpolado no script (é texto de quem abre o PR).
+    comandos = "\n".join(passo.get("run", "") for passo in job["steps"])
+    assert "github.event.pull_request.body" not in comandos
+    assert "versao-dos-fluxos" not in {"test", "imagem"}
+
+
+@pytest.mark.parametrize("nome", ["deploy-release.yml", "deploy-prod.yml"])
+def test_deploy_leva_a_versao_dos_fluxos_na_imagem_e_publica_a_tag_do_commit(nome: str) -> None:
+    # #542: metadados da versão dentro da imagem, tag `sha-<commit>` além da tag do ambiente, e o deploy não depende deles.
+    assert _carregar(nome)["permissions"]["pull-requests"] == "read"
+    passos = _passos(nome, "deploy")
+    meta = next(p for p in passos if "Metadados da versão" in p.get("name", ""))["run"]
+    assert "montar_versao_meta.py" in meta and "|| echo" in meta
+    build = next(p for p in passos if "Build e push" in p.get("name", ""))["run"]
+    assert "--build-arg VERSAO_META" in build
+    assert '-t "$ECR_REPO:sha-$GITHUB_SHA"' in build
+    assert 'docker push "$ECR_REPO:sha-$GITHUB_SHA"' in build

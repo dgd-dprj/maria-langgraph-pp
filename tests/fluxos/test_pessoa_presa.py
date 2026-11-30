@@ -38,6 +38,9 @@ async def test_tem_processo_true_consulta_processo_e_segue_pro_rg() -> None:
     await f.iniciar()
     r = await f.responder("true", "0000088-95.2026.8.19.0010")
     assert re.search("RG da pessoa presa", texto(r)), "consultarProcesso não deve travar o fluxo"
+    # #484: a consulta roda em segundo plano; o resultado entra no estado no `concluir`.
+    assert "dadosProcesso" not in r
+    r = await f.responder("11111111111", "Sim", "amigo")
     assert isinstance(r["dadosProcesso"]["encontrado"], bool)
 
 
@@ -116,17 +119,25 @@ async def test_fluxo_completo_processo_nao_encontrado_mesmo_motivo_de_origem() -
     "rg",
     [
         pytest.param("22222222222", id="situacao-libertado"),
-        pytest.param("33333333333", id="tipo-preso-provisorio"),
         pytest.param("44444444444", id="regime-aberto"),
     ],
 )
 async def test_fluxo_completo_dados_do_apenado_fora_do_permitido_issue_57(rg: str) -> None:
-    # Três testes de develop (situação, tipo de preso e regime), um por sentinela.
+    # Testes de develop (situação e regime), um por sentinela. O tipo de preso saiu da regra na #561.
     f = _fluxo()
     await f.iniciar()
     r_final = await f.responder("true", "0000088-95.2026.8.19.0010", rg, "true", "amigo")
     assert r_final["statusFinal"] == "handoff_humano"
     assert r_final["motivoHandoff"] == "dados_pessoa_nao_atendidos"
+
+
+async def test_561_tipo_de_preso_provisorio_conclui_se_situacao_e_regime_passam() -> None:
+    # "33333333333" é a sentinela do mock: ATIVO, PROVISÓRIO, SEMIABERTO. O Felipe disse que o regime decide.
+    f = _fluxo()
+    await f.iniciar()
+    r_final = await f.responder("true", "0000088-95.2026.8.19.0010", "33333333333", "true", "amigo")
+    assert r_final["statusFinal"] == "concluido"
+    assert r_final.get("motivoHandoff") is None
 
 
 async def test_fluxo_completo_situacao_com_prefixo_em_conclui_issue_57() -> None:
@@ -141,13 +152,13 @@ async def test_esgota_cpf_do_assistido_entra_em_cadastro_e_conclui_issue_183() -
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
     await f.responder("true", "0000088-95.2026.8.19.0010", "11111111111", "true", "amigo")
-    t1 = await f.responder("00000000000")
+    t1 = await f.responder("00000000191")
     assert re.search("tentativa 1 de 3", texto(t1))
     await f.responder("Sim")
-    t2 = await f.responder("00000000000")
+    t2 = await f.responder("00000000191")
     assert re.search("tentativa 2 de 3", texto(t2))
     await f.responder("Sim")
-    t3 = await f.responder("00000000000")
+    t3 = await f.responder("00000000191")
     assert re.search("qual o seu nome completo", texto(t3))
     await f.responder("Maria de Teste")
     r_data_nasc = await f.responder("01/01/1990")
@@ -164,7 +175,7 @@ async def test_cpf_do_assistido_com_falha_de_infra_handoff_direto_issue_172() ->
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
     await f.responder("false", "11111111111", "true", "amigo")
-    r_final = await f.responder("66666666666")
+    r_final = await f.responder("66666666070")
     assert pergunta(r_final) is None, "nem retry de negócio, nem cadastro"
     assert r_final["statusFinal"] == "handoff_humano"
     assert r_final["motivoHandoff"] == "falha_infra_verde"
@@ -175,7 +186,7 @@ async def test_esgota_cpf_do_assistido_cadastro_falha_falha_cadastro_issue_183(m
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
     await f.responder("false", "11111111111", "true", "amigo")
-    await f.responder("00000000000", "Sim", "00000000000", "Sim", "00000000000")
+    await f.responder("00000000191", "Sim", "00000000191", "Sim", "00000000191")
     r_final = await f.responder("Maria de Teste", "01/01/1990", "20000-000", "123", "não")
     assert pergunta(r_final) is None
     assert r_final["statusFinal"] == "handoff_humano"
@@ -186,7 +197,7 @@ async def test_esgota_cpf_do_assistido_cadastro_falha_falha_cadastro_issue_183(m
 async def test_cpf_do_assistido_valido_mas_nao_confirma_issue_189() -> None:
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
-    await f.responder("false", "11111111111", "true", "amigo", "11111111111")
+    await f.responder("false", "11111111111", "true", "amigo", "12345678909")
     r = await f.responder("não")
     assert pergunta(r) is None
     assert r["statusFinal"] == "handoff_humano"
@@ -196,7 +207,7 @@ async def test_cpf_do_assistido_valido_mas_nao_confirma_issue_189() -> None:
 async def test_cadastra_assistido_novo_mas_nao_confirma_issue_189() -> None:
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
-    await f.responder("false", "11111111111", "true", "amigo", "00000000000", "Não")
+    await f.responder("false", "11111111111", "true", "amigo", "00000000191", "Não")
     await f.responder("Maria de Teste", "01/01/1990", "20000-000", "123", "não")
     r = await f.responder("não")
     assert pergunta(r) is None
@@ -383,37 +394,108 @@ async def test_394_evento_da_recusa_sem_o_que_foi_digitado(capsys: pytest.Captur
     assert "ab12c3" not in saida
 
 
-# ---- #393: o nome da pessoa presa sai mascarado ------------------------------------
-# Decisão da Nicole (2026-11-04): quem digita o RG de qualquer pessoa não vê o nome
-# completo dela. Cobre os casos aposentados pessoa-presa-resposta-rg-200,
-# pessoa-presa-get-metadados-parciais-200, pp_rg e pp_get_confirma_nome
-# (tests/api/casos_aposentados.py).
+# ---- #497: um CPF no lugar do RG não vai ao Verde ----------------------------------
+# Decisão da Nicole (2026-11-16): conferido pelos dígitos verificadores, sem IA. Conta como recusa pelo formato
+# (limite de 3, `rg_formato_invalido`) e não gasta tentativa do Verde. CPFs fictícios.
+
+TEXTO_RG_PARECE_CPF_1 = (
+    "Esse número parece um CPF. Preciso do RG da pessoa presa: o número da identidade dela (tentativa 1 de 3). "
+    "Pode escrever só os números ou com pontos e traço."
+)
 
 
-async def test_393_confirmacao_do_rg_mostra_o_nome_mascarado() -> None:
+async def test_497_cpf_na_pergunta_do_rg_pede_o_rg_sem_consultar_o_verde() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "123.456.789-09")
+    assert texto(r) == TEXTO_RG_PARECE_CPF_1
+    assert r.get("dadosApenado") is None, "não deveria ter consultado o Verde"
+    assert r.get("tentativasRg") is None, "o CPF não gasta tentativa do Verde"
+
+
+async def test_497_tres_cpfs_vao_para_o_atendimento_humano_como_rg_formato_invalido() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "12345678909", "52998224725", "123.456.789-09")
+    assert pergunta(r) is None
+    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "rg_formato_invalido")
+    assert r.get("dadosApenado") is None, "nenhuma consulta ao Verde"
+    assert r.get("rg") is None
+
+
+async def test_497_cpf_e_letras_contam_juntos_no_limite() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "abc", "12345678909")
+    assert texto(r).startswith("Esse número parece um CPF.")
+    assert "(tentativa 2 de 3)" in texto(r)
+
+
+async def test_497_cpf_e_depois_o_rg_segue_normal() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "12345678909", "123456789")
+    assert re.search("Confirma que a pessoa presa é", texto(r))
+
+
+@pytest.mark.parametrize("rg", ["12345678900", "11111111111", "11.111.111-111"])
+async def test_497_rg_de_11_digitos_que_nao_e_cpf_segue_para_o_verde(rg: str) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", rg)
+    assert re.search("Confirma que a pessoa presa é", texto(r)), rg
+
+
+async def test_497_cpf_digitado_direto_no_quer_tentar_de_novo_nao_consulta() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "000000000", "123.456.789-09")
+    assert texto(r) == TEXTO_RG_PARECE_CPF_1
+    assert r["tentativasRg"] == 1, "só a consulta do RG não encontrado"
+
+
+async def test_497_evento_rg_parece_cpf_sem_o_numero(capsys: pytest.CaptureFixture[str]) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    capsys.readouterr()
+    await f.responder("false", "123.456.789-09")
+    saida = capsys.readouterr().out
+    [linha] = [x for x in saida.splitlines() if '"rg_parece_cpf"' in x]
+    assert '"recusa":1' in linha.replace(" ", "")
+    assert '"rg_recusado_formato"' not in saida
+    assert "123.456.789-09" not in saida and "12345678909" not in saida
+
+
+# ---- #551: a confirmação do RG mostra o nome completo da pessoa presa -------------
+# Pedido do Ícaro (2026-11-25), que desfaz o item 2 da #393. A confirmação do CPF do
+# assistido continua mascarada (tests/subgrafos/test_subgrafos.py).
+
+
+async def test_551_confirmacao_do_rg_mostra_o_nome_completo() -> None:
     f = _fluxo()
     await f.iniciar()
     r = await f.responder("false", "11111111111")
-    assert texto(r) == "Confirma que a pessoa presa é Pessoa T.?"
-    assert "de Teste" not in texto(r) and "(mock)" not in texto(r)
+    assert texto(r) == "Confirma que a pessoa presa é Pessoa de Teste (mock)?"
 
 
-def test_393_texto_da_confirmacao_com_nome_real_e_sem_nome() -> None:
+def test_551_texto_da_confirmacao_com_nome_real_e_sem_nome() -> None:
     from maria.fluxos.pessoa_presa.graph import texto_confirma_nome
 
     assert texto_confirma_nome({"dadosApenado": {"encontrado": True, "nome": "JOSE DOS SANTOS PEREIRA"}}) == (
-        "Confirma que a pessoa presa é Jose S. P.?"
+        "Confirma que a pessoa presa é JOSE DOS SANTOS PEREIRA?"
     )
     assert texto_confirma_nome({}) == "Confirma que a pessoa presa é essa pessoa?"
 
 
 async def test_extracao_livre_campos_pre_preenchidos_pulam_perguntas_mas_verde_roda() -> None:
-    r = await _fluxo().iniciar(
-        {"temProcesso": True, "numeroProcesso": "0000088-95.2026.8.19.0010", "rg": "11111111111", "parentesco": "amigo"}
-    )
+    f = _fluxo()
+    r = await f.iniciar({"temProcesso": True, "numeroProcesso": "0000088-95.2026.8.19.0010", "rg": "11111111111", "parentesco": "amigo"})
     assert re.search("Confirma que a pessoa presa é", texto(r))
-    assert isinstance(r["dadosProcesso"]["encontrado"], bool)
     assert r["dadosApenado"]["encontrado"] is True
+    # #484: a consulta de processo roda em segundo plano e entra no estado no `concluir`.
+    assert "dadosProcesso" not in r
+    r = await f.responder("Sim")
+    assert isinstance(r["dadosProcesso"]["encontrado"], bool)
 
 
 async def test_extracao_livre_confirmacao_de_nome_nunca_pula() -> None:
@@ -595,8 +677,96 @@ async def test_cpf_da_tykhe_via_orquestrador_conclui_sem_confirmacao_issue_236()
 async def test_cpf_digitado_via_orquestrador_continua_com_confirmacao_issue_236() -> None:
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
-    r_confirma = await f.responder("true", "0000088-95.2026.8.19.0010", "11111111111", "true", "amigo", "11111111111")
+    r_confirma = await f.responder("true", "0000088-95.2026.8.19.0010", "11111111111", "true", "amigo", "12345678909")
     assert re.search("Confirma que seus dados são", texto(r_confirma)), "CPF digitado na conversa: confirmação como antes"
     r = await f.responder("sim")
     assert pergunta(r) is None
     assert r["statusFinal"] == "concluido"
+
+
+# ---- #558: o processo informado tem de ser da pessoa do RG ------------------------
+# O Verde de teste (mock) não tem casos; os testes trocam a consulta de casos por uma resposta fixa.
+
+
+def _casos(
+    monkeypatch: pytest.MonkeyPatch, *, consultado: bool = True, numeros: list[str] | None = None, ids: list[int] | None = None
+) -> None:
+    async def falso(id_pessoa: int) -> dict[str, Any]:
+        return {"consultado": consultado, "numeros": numeros or [], "ids": ids or []}
+
+    monkeypatch.setattr("maria.fluxos.pessoa_presa.graph.consultar_casos_pessoa", falso)
+
+
+async def _ate_o_fim() -> dict[str, Any]:
+    f = _fluxo()
+    await f.iniciar()
+    await f.responder("true", "0000088-95.2026.8.19.0010")
+    await f.responder("11111111111")
+    await f.responder("true")
+    return await f.responder("amigo")
+
+
+async def test_558_processo_nos_casos_do_rg_conclui(monkeypatch: pytest.MonkeyPatch) -> None:
+    _casos(monkeypatch, numeros=["00000889520268190010"])
+    r = await _ate_o_fim()
+    assert r["statusFinal"] == "concluido"
+    assert r.get("motivoHandoff") is None
+
+
+async def test_558_processo_pelo_id_do_processo_tambem_vale(monkeypatch: pytest.MonkeyPatch) -> None:
+    _casos(monkeypatch, numeros=["99999999999999999999"], ids=[999999])  # o `id` do processo no mock do Verde é 999999
+    r = await _ate_o_fim()
+    assert r["statusFinal"] == "concluido"
+
+
+async def test_558_processo_fora_dos_casos_vai_ao_humano_sem_avisar(monkeypatch: pytest.MonkeyPatch) -> None:
+    _casos(monkeypatch, numeros=["11111111111111111111"], ids=[1])
+    r = await _ate_o_fim()
+    assert r["statusFinal"] == "handoff_humano"
+    assert r["motivoHandoff"] == "processo_nao_vinculado_ao_rg"
+    # Sem mensagemFinal própria: vale a mensagem genérica de encaminhamento, que não cita processo, RG nem divergência.
+    assert r.get("mensagemFinal") is None
+    from maria.fluxos.pessoa_presa.api import MENSAGEM_HANDOFF
+
+    assert not re.search(r"processo|pertence|vincul|diverg", MENSAGEM_HANDOFF, re.IGNORECASE)
+
+
+async def test_558_lista_de_casos_vazia_tambem_vai_ao_humano(monkeypatch: pytest.MonkeyPatch) -> None:
+    _casos(monkeypatch)
+    r = await _ate_o_fim()
+    assert r["statusFinal"] == "handoff_humano"
+    assert r["motivoHandoff"] == "processo_nao_vinculado_ao_rg"
+
+
+async def test_558_consulta_de_casos_falhou_segue_como_antes(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _casos(monkeypatch, consultado=False)
+    r = await _ate_o_fim()
+    assert r["statusFinal"] == "concluido"
+    assert "processo_rg_nao_conferido" in capsys.readouterr().out
+
+
+async def test_558_sem_numero_de_processo_nao_consulta_casos(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas: list[int] = []
+
+    async def falso(id_pessoa: int) -> dict[str, Any]:
+        chamadas.append(id_pessoa)
+        return {"consultado": True, "numeros": [], "ids": []}
+
+    monkeypatch.setattr("maria.fluxos.pessoa_presa.graph.consultar_casos_pessoa", falso)
+    f = _fluxo()
+    await f.iniciar()
+    await f.responder("false")
+    await f.responder("11111111111")
+    await f.responder("true")
+    r = await f.responder("amigo")
+    assert r["motivoHandoff"] == "sem_numero_processo"
+    assert chamadas == []
+
+
+async def test_558_o_log_nao_leva_numero_do_processo_nem_rg(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _casos(monkeypatch, numeros=["11111111111111111111"])
+    await _ate_o_fim()
+    saida = capsys.readouterr().out
+    assert "processo_nao_vinculado_ao_rg" in saida
+    assert "0000088-95.2026.8.19.0010" not in saida and "00000889520268190010" not in saida
+    assert "11111111111" not in saida.replace("11111111111111111111", "")

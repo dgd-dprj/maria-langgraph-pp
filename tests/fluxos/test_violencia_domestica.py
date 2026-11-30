@@ -1,6 +1,7 @@
 """Tradução de `fluxos/violenciaDomestica/graph.test.ts` (develop @ 0aecd98): 31 testes,
 na mesma ordem, com o Verde em mock e o checkpointer em memória."""
 
+import datetime
 import re
 from typing import Any
 
@@ -150,7 +151,7 @@ async def test_tem_ro_cpf_valido_conclui_urgente_com_orgao_do_mock() -> None:
     f = _fluxo()
     await f.iniciar()
     await f.responder("true", "false", "true")
-    r = await f.responder("11111111111")
+    r = await f.responder("12345678909")
     assert pergunta(r) is None
     assert r["statusFinal"] == "concluido"
     assert r["tipoEncaminhamento"] == "urgente"
@@ -160,7 +161,7 @@ async def test_tem_ro_cpf_valido_conclui_urgente_com_orgao_do_mock() -> None:
 async def test_tem_ro_cpf_valido_nao_confirma_dados_assistido_nao_confirmado_issue_189() -> None:
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
-    await f.responder("true", "false", "true", "11111111111")
+    await f.responder("true", "false", "true", "12345678909")
     r = await f.responder("não")
     assert pergunta(r) is None
     assert r["statusFinal"] == "handoff_humano"
@@ -170,7 +171,7 @@ async def test_tem_ro_cpf_valido_nao_confirma_dados_assistido_nao_confirmado_iss
 async def test_tem_ro_cadastra_mas_nao_confirma_dados_assistido_nao_confirmado_issue_189() -> None:
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
-    await f.responder("true", "false", "true", "00000000000", "Não", "Maria de Teste", "01/01/1990")
+    await f.responder("true", "false", "true", "00000000191", "Não", "Maria de Teste", "01/01/1990")
     await _preencher_endereco(f)
     r = await f.responder("não")
     assert pergunta(r) is None
@@ -185,10 +186,10 @@ async def test_sem_via_orquestrador_cpf_pre_preenchido_esgota_tentativas_cpf_nao
     t1 = await f.responder("true")
     assert re.search("tentativa 1 de 3", texto(t1))
     await f.responder("Sim")
-    t2 = await f.responder("00000000000")
+    t2 = await f.responder("00000000191")
     assert re.search("tentativa 2 de 3", texto(t2))
     await f.responder("Sim")
-    r = await f.responder("00000000000")
+    r = await f.responder("00000000191")
     assert pergunta(r) is None, "nunca deveria entrar em cadastro"
     assert r["statusFinal"] == "handoff_humano"
     assert r["motivoHandoff"] == "cpf_nao_encontrado"
@@ -199,7 +200,7 @@ async def test_tem_ro_cpf_nao_encontrado_pergunta_se_quer_tentar_de_novo_issue_7
     f = _fluxo()
     await f.iniciar()
     await f.responder("true", "false", "true")
-    r = await f.responder("00000000000")
+    r = await f.responder("00000000191")
     assert re.search(r"Não encontrei ninguém com esse CPF \(tentativa 1 de 3\)", texto(r))
     p = pergunta(r)
     assert p is not None and p["tipo"] == "sim_nao"
@@ -208,8 +209,8 @@ async def test_tem_ro_cpf_nao_encontrado_pergunta_se_quer_tentar_de_novo_issue_7
 async def test_tem_ro_cpf_errado_depois_acerta_conclui_issue_72() -> None:
     f = _fluxo()
     await f.iniciar()
-    await f.responder("true", "false", "true", "00000000000", "Sim")
-    r = await f.responder("11111111111")
+    await f.responder("true", "false", "true", "00000000191", "Sim")
+    r = await f.responder("12345678909")
     assert pergunta(r) is None
     assert r["statusFinal"] == "concluido"
     assert r["tipoEncaminhamento"] == "urgente"
@@ -218,7 +219,7 @@ async def test_tem_ro_cpf_errado_depois_acerta_conclui_issue_72() -> None:
 async def test_tem_ro_cpf_errado_nao_quer_tentar_entra_em_cadastro_e_conclui_issue_171() -> None:
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
-    await f.responder("true", "false", "true", "00000000000")
+    await f.responder("true", "false", "true", "00000000191")
     r1 = await f.responder("Não")
     assert re.search("qual o seu nome completo", texto(r1))
     r2 = await f.responder("Maria de Teste")
@@ -237,7 +238,7 @@ async def test_tem_ro_cpf_com_falha_de_infra_handoff_direto_issue_172() -> None:
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
     await f.responder("true", "false", "true")
-    r = await f.responder("66666666666")
+    r = await f.responder("66666666070")
     assert pergunta(r) is None, "nem retry de negócio, nem cadastro"
     assert r["statusFinal"] == "handoff_humano"
     assert r["motivoHandoff"] == "falha_infra_verde"
@@ -248,13 +249,13 @@ async def test_tem_ro_esgota_cpf_cadastro_falha_falha_cadastro_issue_171(monkeyp
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
     await f.responder("true", "false", "true")
-    t1 = await f.responder("00000000000")
+    t1 = await f.responder("00000000191")
     assert re.search("tentativa 1 de 3", texto(t1))
     await f.responder("Sim")
-    t2 = await f.responder("00000000000")
+    t2 = await f.responder("00000000191")
     assert re.search("tentativa 2 de 3", texto(t2))
     await f.responder("Sim")
-    t3 = await f.responder("00000000000")
+    t3 = await f.responder("00000000191")
     assert re.search("qual o seu nome completo", texto(t3)), "esgotou as 3 tentativas de CPF: deveria entrar em cadastro"
     await f.responder("Maria de Teste", "01/01/1990")
     r = await _preencher_endereco(f)
@@ -267,8 +268,8 @@ async def test_tem_ro_esgota_cpf_cadastro_falha_falha_cadastro_issue_171(monkeyp
 async def test_tem_ro_cpf_errado_digita_cpf_novo_direto_no_retry_issue_77() -> None:
     f = _fluxo()
     await f.iniciar()
-    await f.responder("true", "false", "true", "00000000000")
-    r = await f.responder("11111111111")
+    await f.responder("true", "false", "true", "00000000191")
+    r = await f.responder("12345678909")
     assert pergunta(r) is None
     assert r["statusFinal"] == "concluido"
 
@@ -277,7 +278,7 @@ async def test_cpf_valido_endereco_detalhado_ganha_id_uf_via_consultar_cep_issue
     f = _fluxo()
     await f.iniciar()
     await f.responder("true", "false", "false")
-    r = await f.responder("11111111111")
+    r = await f.responder("12345678909")
     endereco = r["dadosPessoa"]["enderecoDetalhado"]
     assert endereco["idUf"] == 19
     assert "bairro" not in endereco
@@ -288,7 +289,7 @@ async def test_sem_ro_cpf_valido_conclui_padrao_com_orgao_do_mock() -> None:
     f = _fluxo()
     await f.iniciar()
     await f.responder("true", "false", "false")
-    r = await f.responder("11111111111")
+    r = await f.responder("12345678909")
     assert pergunta(r) is None
     assert r["statusFinal"] == "concluido"
     assert r["tipoEncaminhamento"] == "padrao"
@@ -299,7 +300,7 @@ async def test_sem_ro_cpf_nao_encontrado_entra_em_cadastro_e_acha_orgao() -> Non
     f = _fluxo()
     await f.iniciar({"viaOrquestrador": True})
     await f.responder("true", "false", "false")
-    t1 = await f.responder("00000000000")
+    t1 = await f.responder("00000000191")
     await f.responder("Não", "Maria de Teste", "01/01/1990")
     await _preencher_endereco(f)
     r = await _confirmar_assistido(f)
@@ -312,7 +313,7 @@ async def test_concluido_inclui_encaminhamento_id() -> None:
     f = _fluxo()
     await f.iniciar()
     await f.responder("true", "false", "false")
-    r = await f.responder("11111111111")
+    r = await f.responder("12345678909")
     assert r["encaminhamentoId"] == 999999
     assert re.search("Protocolo: 999999", r["mensagemFinal"])
 
@@ -322,7 +323,7 @@ async def test_falha_ao_criar_encaminhamento_falha_encaminhamento(monkeypatch: p
     f = _fluxo()
     await f.iniciar()
     await f.responder("true", "false", "false")
-    r = await f.responder("11111111111")
+    r = await f.responder("12345678909")
     assert pergunta(r) is None
     assert r["statusFinal"] == "handoff_humano"
     assert r["motivoHandoff"] == "falha_encaminhamento"
@@ -334,7 +335,7 @@ async def test_plantao_vigente_usa_orgao_de_plantao(monkeypatch: pytest.MonkeyPa
     f = _fluxo()
     await f.iniciar()
     await f.responder("true", "false", "false")
-    r = await f.responder("11111111111")
+    r = await f.responder("12345678909")
     assert r["statusFinal"] == "concluido"
     assert re.search("Plantão", r["orgaosViolenciaDomestica"]["orgaos"][0]["nome"])
 
@@ -344,10 +345,10 @@ async def test_plantao_vigente_cpf_nao_encontrado_tenta_de_novo_e_conclui(monkey
     f = _fluxo()
     await f.iniciar()
     await f.responder("true", "false", "false")
-    r_tentativa = await f.responder("00000000000")
+    r_tentativa = await f.responder("00000000191")
     assert re.search(r"Não encontrei ninguém com esse CPF \(tentativa 1 de 3\)", texto(r_tentativa))
     await f.responder("Sim")
-    r = await f.responder("11111111111")
+    r = await f.responder("12345678909")
     assert pergunta(r) is None
     assert r["statusFinal"] == "concluido"
     assert re.search("Plantão", r["orgaosViolenciaDomestica"]["orgaos"][0]["nome"])
@@ -384,8 +385,103 @@ async def test_cpf_da_tykhe_nao_encontrado_cpf_digitado_continua_com_confirmacao
     await f.responder("true", "false")
     t1 = await f.responder("true")
     assert re.search("tentativa 1 de 3", texto(t1))
-    r_confirma = await f.responder("11111111111")
+    r_confirma = await f.responder("12345678909")
     assert re.search("Confirma que seus dados são", texto(r_confirma)), "CPF digitado na conversa: confirmação como antes"
     r = await f.responder("não")
     assert r["statusFinal"] == "handoff_humano"
     assert r["motivoHandoff"] == "assistido_nao_confirmado"
+
+
+# ---- #565: plantão vigente sem órgão para a vítima -------------------------------------------------------------------
+# Decisão do Felipe (2026-11-26): dia útil, o humano; sábado, domingo ou feriado nacional ou estadual, o 129.
+
+
+async def _ate_o_orgao_de_plantao_sem_orgao(monkeypatch: pytest.MonkeyPatch, util: bool | None) -> dict[str, Any]:
+    monkeypatch.setenv("MOCK_PLANTAO_VIGENTE", "true")
+
+    async def sem_orgao(*_: Any) -> dict[str, Any]:
+        return {"encontrado": False, "orgaos": []}
+
+    async def hoje() -> bool | None:
+        return util
+
+    monkeypatch.setattr("maria.fluxos.violencia_domestica.graph.consultar_orgaos_plantao_violencia_domestica", sem_orgao)
+    monkeypatch.setattr("maria.fluxos.violencia_domestica.graph.hoje_e_dia_util", hoje)
+    f = _fluxo()
+    await f.iniciar()
+    await f.responder("true", "false", "false")
+    return await f.responder("12345678909")
+
+
+async def test_565_plantao_sem_orgao_em_dia_util_transfere_ao_humano_sem_o_129(monkeypatch: pytest.MonkeyPatch) -> None:
+    r = await _ate_o_orgao_de_plantao_sem_orgao(monkeypatch, True)
+    assert r["statusFinal"] == "handoff_humano"
+    assert r["motivoHandoff"] == "sem_orgao_disponivel"
+    assert "129" not in r["mensagemFinal"]
+    assert re.search("atendente humano", r["mensagemFinal"])
+
+
+@pytest.mark.parametrize("util", [False, None])
+async def test_565_plantao_sem_orgao_em_dia_nao_util_ou_sem_saber_manda_o_129(monkeypatch: pytest.MonkeyPatch, util: bool | None) -> None:
+    r = await _ate_o_orgao_de_plantao_sem_orgao(monkeypatch, util)
+    assert r["statusFinal"] == "handoff_humano"
+    assert r["motivoHandoff"] == "sem_orgao_disponivel"
+    assert "129" in r["mensagemFinal"]
+
+
+async def test_565_sem_plantao_vigente_continua_como_antes(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas: list[int] = []
+
+    async def hoje() -> bool | None:
+        chamadas.append(1)
+        return True
+
+    monkeypatch.setattr("maria.fluxos.violencia_domestica.graph.hoje_e_dia_util", hoje)
+    f = _fluxo()
+    await f.iniciar()
+    await f.responder("true", "false", "false")
+    r = await f.responder("12345678909")
+    assert chamadas == [], "sem plantão vigente a data nem é consultada"
+    assert r["statusFinal"] == "concluido"
+
+
+async def test_565_mensagem_do_verde_com_contactar_crc_continua_valendo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MOCK_PLANTAO_VIGENTE", "true")
+
+    async def crc(*_: Any) -> dict[str, Any]:
+        return {"encontrado": False, "orgaos": [], "contactarCrc": True, "mensagemCrc": "Mensagem própria do Verde."}
+
+    async def hoje() -> bool | None:
+        return True
+
+    monkeypatch.setattr("maria.fluxos.violencia_domestica.graph.consultar_orgaos_plantao_violencia_domestica", crc)
+    monkeypatch.setattr("maria.fluxos.violencia_domestica.graph.hoje_e_dia_util", hoje)
+    f = _fluxo()
+    await f.iniciar()
+    await f.responder("true", "false", "false")
+    r = await f.responder("12345678909")
+    assert r["mensagemFinal"] == "Mensagem própria do Verde."
+
+
+@pytest.mark.parametrize(
+    ("data", "feriado", "esperado"),
+    [
+        (datetime.date(2026, 11, 26), False, True),  # quinta-feira comum
+        (datetime.date(2026, 11, 28), False, False),  # sábado
+        (datetime.date(2026, 11, 29), False, False),  # domingo
+        (datetime.date(2026, 11, 20), True, False),  # sexta-feira, Consciência Negra (estadual)
+        (datetime.date(2026, 11, 26), None, None),  # o Verde não respondeu
+    ],
+)
+async def test_565_e_dia_util(monkeypatch: pytest.MonkeyPatch, data: datetime.date, feriado: bool | None, esperado: bool | None) -> None:
+    from maria.fluxos.violencia_domestica import graph
+
+    chamadas: list[datetime.date] = []
+
+    async def falso(d: datetime.date) -> bool | None:
+        chamadas.append(d)
+        return feriado
+
+    monkeypatch.setattr(graph, "consultar_feriado_nacional_ou_estadual", falso)
+    assert await graph.e_dia_util(data) is esperado
+    assert chamadas == ([] if data.weekday() >= 5 else [data]), "fim de semana nem consulta o feriado"

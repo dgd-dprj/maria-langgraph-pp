@@ -8,16 +8,20 @@ entram no PR 2 (spec 07, D-4).
 
 from __future__ import annotations
 
+import copy
 import math
 import os
+import time
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 from langgraph.types import Command
 
 from maria.api import esquemas
+from maria.api.dados_conhecidos import sem_campos_internos
 from maria.api.pipeline import Contexto, LogRequisicao, Resposta, Rota
 from maria.fluxos import ID_PESSOA_PRESA, ID_VIOLENCIA_DOMESTICA, FluxoConfig, buscar_fluxo, fluxo_em_teste_liga
 from maria.fluxos.pessoa_presa.graph import campos_de_log_do_fim
@@ -41,8 +45,10 @@ from maria.orquestrador.graph import (
 from maria.shared import _js
 from maria.shared._js import AUSENTE, numero_js
 from maria.shared.atendimentos_db import ConclusaoAtendimento, obter_atendimentos_store
+from maria.shared.avisos_equipe import avisar_handoff_por_erro
 from maria.shared.pendentes_db import obter_pendentes_store
 from maria.shared.respostas import normalizar_resposta, resposta_eh_nao, resposta_eh_sim
+from maria.shared.trava import trava
 
 # Formas naturais de responder à confirmação de TTL além de sim/não (#227), já
 # normalizadas (sem acento, minúsculas: ver normalizar_resposta).
@@ -180,6 +186,21 @@ async def criar_atendimento(
     if chat_id_gerado:
         log.warn("chatId ausente na requisição — gerado UUID (só permitido em NODE_ENV=test)", fluxoId=fluxo_id, chatId=chat_id)
 
+    # #453: duas chamadas iguais ao mesmo tempo (um reenvio da Tykhe) não rodam o fluxo duas vezes. A trava vale entre
+    # processos (no banco) e tem espera máxima: a segunda chamada espera a primeira terminar e devolve o estado atual.
+    async with trava(f"atendimento:{chat_id}") as obtida:
+        return await _criar_ou_retomar(fluxo, fluxo_id, chat_id, dados_conhecidos, log, via_orquestrador, obtida)
+
+
+async def _criar_ou_retomar(
+    fluxo: FluxoConfig,
+    fluxo_id: str,
+    chat_id: str,
+    dados_conhecidos: Any,
+    log: LogRequisicao,
+    via_orquestrador: bool,
+    trava_obtida: bool,
+) -> Resposta:
     # Registra chatId→flowId ANTES de tocar no grafo: chatId de outro fluxo é 409.
     store = await obter_atendimentos_store()
     registro = await store.registrar(chat_id, fluxo_id)
@@ -202,6 +223,18 @@ async def criar_atendimento(
         log.warn("POST em chatId que já existe — devolvendo estado atual, sem reiniciar", fluxoId=fluxo_id, chatId=chat_id)
         corpo = montar_resposta_atendimento(fluxo, fluxo_id, chat_id, interrupt_anterior, valores_anteriores)
         return Resposta(200, corpo, {"Location": f"/atendimentos/{chat_id}"})
+
+    if not trava_obtida:
+        # #453: a primeira chamada ainda está rodando depois da espera máxima e não gravou nada. Rodar o fluxo aqui
+        # o abriria duas vezes; devolver o estado vazio diria à pessoa algo que não aconteceu. Fica um 409 que
+        # pede para tentar de novo, e a próxima tentativa encontra o estado gravado.
+        log.warn(
+            "atendimento em processamento por outra chamada — sem rodar de novo",
+            fluxoId=fluxo_id,
+            chatId=chat_id,
+            evento="atendimento_em_processamento",
+        )
+        return Resposta(409, {"erro": "atendimento em processamento — tente de novo em instantes", "status": "em_andamento"})
 
     log.info("atendimento criado", fluxoId=fluxo_id, chatId=chat_id, evento="atendimento_criado")
     dados = {k: v for k, v in (dados_conhecidos if isinstance(dados_conhecidos, dict) else {}).items() if k != "viaOrquestrador"}
@@ -245,6 +278,8 @@ async def _registrar_rodada(fluxo_id: str, chat_id: str, interrupt: Any, resulta
         statusFinal=status_final,
         **(campos_de_log_do_fim(resultado) if fluxo_id == ID_PESSOA_PRESA else {}),
     )
+    if status_final == "handoff_humano":
+        avisar_handoff_por_erro(fluxo_id, resultado.get("motivoHandoff"))  # #579: só motivo de erro, só produção
     if _js.verdadeiro(status_final):
         conclusao: dict[str, Any] = {"statusFinal": status_final}
         for chave, valor in (
@@ -258,16 +293,50 @@ async def _registrar_rodada(fluxo_id: str, chat_id: str, interrupt: Any, resulta
         await store.concluir(chat_id, ConclusaoAtendimento(**conclusao))  # type: ignore[typeddict-item]
 
 
+def _tipo_json(valor: Any) -> str:
+    if isinstance(valor, bool):
+        return "boolean"
+    if isinstance(valor, int | float):
+        return "number"
+    if isinstance(valor, list):
+        return "array"
+    return "object" if isinstance(valor, dict) else type(valor).__name__
+
+
+def normalizar_cpf_conhecido(corpo: dict[str, Any], log: LogRequisicao) -> Resposta | None:
+    """#296: `dadosConhecidos.cpf` é texto. Número inteiro (a Tykhe mandou `"cpf": {{CPF}}` sem aspas) vira
+    texto de 11 dígitos, com os zeros à esquerda que o número perdeu, e o log diz que houve conversão (sem o
+    valor). Qualquer outro tipo (decimal, booleano, lista, objeto, número fora de 11 dígitos) é 400 com o motivo.
+    Texto, vazio e ausente ficam como estão. Muda `corpo` no lugar."""
+    conhecidos = corpo.get("dadosConhecidos")
+    if not isinstance(conhecidos, dict) or "cpf" not in conhecidos:
+        return None
+    cpf = conhecidos["cpf"]
+    if cpf is None or isinstance(cpf, str):
+        return None
+    if isinstance(cpf, int) and not isinstance(cpf, bool) and 0 <= cpf <= 99_999_999_999:
+        conhecidos["cpf"] = str(cpf).zfill(11)
+        log.warn("dadosConhecidos.cpf veio como número; convertido em texto", campo="dadosConhecidos.cpf", tipoRecebido="number")
+        return None
+    log.warn("dadosConhecidos.cpf com tipo inválido", campo="dadosConhecidos.cpf", tipoRecebido=_tipo_json(cpf))
+    return Resposta(400, {"erro": "dadosConhecidos.cpf deve ser texto (ou número inteiro de até 11 dígitos)"})
+
+
 async def _post_atendimentos(ctx: Contexto) -> Resposta:
     corpo: dict[str, Any] = ctx.corpo
+    recusa = normalizar_cpf_conhecido(corpo, ctx.log)
+    if recusa is not None:
+        return recusa
     fluxo_id = corpo.get("flowId", AUSENTE)
     if not _js.verdadeiro(fluxo_id):
         return Resposta(400, {"erro": "flowId obrigatório"})
     fluxo = await buscar_fluxo(fluxo_id)
     if fluxo is None:
         return Resposta(404, {"erro": "fluxo não encontrado — ver GET /fluxos"})
+    # #240: campo interno dos fluxos em `dadosConhecidos` não entra no estado; o nome vai para o log.
+    conhecidos = sem_campos_internos(corpo.get("dadosConhecidos", AUSENTE), ctx.log, "atendimentos")
     # 200, e não 201: a Tykhe só reconhece 200 como sucesso (pedido explícito).
-    return await criar_atendimento(fluxo, fluxo_id, corpo.get("chatId", AUSENTE), corpo.get("dadosConhecidos", AUSENTE), ctx.log)
+    return await criar_atendimento(fluxo, fluxo_id, corpo.get("chatId", AUSENTE), conhecidos, ctx.log)
 
 
 async def _fluxo_do_chat(chat_id: Any) -> tuple[FluxoConfig, str] | Resposta:
@@ -276,7 +345,8 @@ async def _fluxo_do_chat(chat_id: Any) -> tuple[FluxoConfig, str] | Resposta:
     fluxo_id = await store.buscar_flow_id(chat_id)
     if not _js.verdadeiro(fluxo_id):
         return Resposta(404, {"erro": "atendimento não encontrado"})
-    assert fluxo_id is not None
+    # Só estreita o tipo para o mypy: o `if` acima já devolveu 404 sem fluxo.
+    assert fluxo_id is not None  # noqa: S101
     # A conversa já começou: um fluxo em teste desligado depois disso termina normalmente (#324).
     fluxo = await buscar_fluxo(fluxo_id, conversa_em_andamento=True)
     if fluxo is None:
@@ -331,7 +401,76 @@ async def _com_o_que_falta(chat_id: str, corpo: dict[str, Any], final: str, pend
     corpo["opcoesDoFim"] = opcoes_do_fim(abertos)
 
 
+# #484: a Tykhe desiste de uma resposta lenta em cerca de 11 s e repete a mesma mensagem (até 3 vezes). Se a Maria já
+# avançou com a primeira, a repetição cairia na pergunta seguinte (o número do processo lido como RG). Uma repetição
+# idêntica de uma resposta que foi lenta devolve a resposta já calculada, sem avançar o fluxo de novo. Só vale para
+# resposta lenta: quem repete "Sim" de propósito, logo em seguida, a uma pergunta que respondeu rápido, é lido normalmente.
+DURACAO_LENTA_S = 5.0
+JANELA_REENVIO_S = 15.0
+
+
+@dataclass
+class _UltimaResposta:
+    texto: str
+    fim: float  # time.monotonic() de quando a resposta ficou pronta
+    duracao_s: float
+    resposta: Resposta
+
+
+# Em memória, por conversa: com uma tarefa só no ECS (`desired_count = 1`) cobre o reenvio; durante um deploy, em que
+# duas ou três tarefas atendem ao mesmo tempo, o reenvio que cair em outra tarefa é lido como antes.
+_ultimas_respostas: dict[str, _UltimaResposta] = {}
+
+
+def _esquecer_respostas_antigas(agora: float) -> None:
+    for chave in [c for c, u in _ultimas_respostas.items() if agora - u.fim > 10 * JANELA_REENVIO_S]:
+        del _ultimas_respostas[chave]
+
+
 async def _post_respostas(ctx: Contexto) -> Resposta:
+    """`POST /atendimentos/respostas`, com a trava por conversa e a conferência de repetição (#484)."""
+    chegada = time.monotonic()
+    chat_id = ctx.corpo.get("chatId", AUSENTE)
+    texto = ctx.corpo.get("resposta", AUSENTE)
+    if not (isinstance(chat_id, str) and isinstance(texto, str) and chat_id and texto):
+        return await _processar_resposta(ctx)  # os 400 de sempre
+    # A trava entre processos segura a repetição até a primeira terminar: duas respostas da mesma conversa nunca avançam
+    # o fluxo ao mesmo tempo (a Tykhe repetiu a mensagem com a primeira ainda no Verde, e as três rodavam juntas).
+    async with trava(f"resposta:{chat_id}") as obtida:
+        if not obtida:
+            ctx.log.warn(
+                "resposta em processamento por outra chamada — sem rodar de novo",
+                chatId=chat_id,
+                evento="resposta_em_processamento",
+            )
+            return Resposta(409, {"erro": "atendimento em processamento — tente de novo em instantes", "status": "em_andamento"})
+        anterior = _ultimas_respostas.get(chat_id)
+        if (
+            anterior is not None
+            and anterior.texto == texto
+            and anterior.duracao_s >= DURACAO_LENTA_S
+            and chegada - anterior.fim <= JANELA_REENVIO_S
+        ):
+            ctx.log.warn(
+                "resposta repetida depois de uma resposta lenta — devolvendo a anterior, sem avançar o fluxo",
+                chatId=chat_id,
+                evento="resposta_repetida",
+                duracaoMs=round(anterior.duracao_s * 1000),
+            )
+            # Cópia rasa: o corpo leva o sentinela `AUSENTE` (por identidade), que uma cópia profunda trocaria por outro objeto.
+            return Resposta(anterior.resposta.status, copy.copy(anterior.resposta.corpo), dict(anterior.resposta.cabecalhos))
+        inicio = time.monotonic()
+        resposta = await _processar_resposta(ctx)
+        fim = time.monotonic()
+        _esquecer_respostas_antigas(fim)
+        if resposta.status == 200:
+            _ultimas_respostas[chat_id] = _UltimaResposta(texto, fim, fim - inicio, resposta)
+        else:
+            _ultimas_respostas.pop(chat_id, None)
+        return resposta
+
+
+async def _processar_resposta(ctx: Contexto) -> Resposta:
     """`POST /atendimentos/respostas`: avança o fluxo, com o TTL de inatividade
     checado antes de tocar no grafo (#166). O checkpoint nunca sabe de
     "expirado": isso é só controle da tabela `atendimentos`."""

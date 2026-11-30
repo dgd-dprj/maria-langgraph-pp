@@ -17,6 +17,8 @@ Fidelidade a develop que não é óbvia (spec do módulo integracoes, #219):
 from __future__ import annotations
 
 import asyncio
+import datetime
+import json
 import os
 import re
 import time
@@ -30,9 +32,11 @@ import httpx
 from maria.integracoes.cliente_http import obter_cliente_http
 from maria.shared import _js
 from maria.shared._js import AUSENTE
+from maria.shared.avisos_equipe import avisar_normalizado, avisar_problema
 from maria.shared.contexto import contexto_atual
 from maria.shared.logger import logger
 from maria.shared.types import (
+    CasosPessoa,
     DadosApenado,
     DadosCep,
     DadosPessoa,
@@ -45,8 +49,9 @@ from maria.shared.types import (
     ResultadoEncaminhamento,
 )
 
-# TODO herdado de develop, atualizado: o VERDE_JWT_TOKEN é renovado pelo workflow
-# verificar-token-verde.yml (docs/integracao-verde.md); a aplicação só o lê no boot.
+# O VERDE_JWT_TOKEN é renovado pelo workflow verificar-token-verde.yml
+# (docs/integracao-verde.md). A aplicação o lê no boot e, com VERDE_SEGREDO_ID
+# definido, o relê do Secrets Manager ao receber 401 (recarregar_token_verde).
 # Lidos na importação, como em develop (verde.ts:17-19): sem fail-fast.
 VERDE_API_URL = os.environ.get("VERDE_API_URL", "https://homologacao.verde.rj.def.br/api/integra")
 VERDE_JWT_TOKEN = os.environ.get("VERDE_JWT_TOKEN", "")
@@ -54,9 +59,17 @@ VERDE_CLIENT_ID = os.environ.get("VERDE_CLIENT_ID", "")
 # Issue #196: um RG real voltou "não encontrado" porque o Verde de homologação
 # levou 13,5 s e o timeout antigo era de 20 s.
 TIMEOUT_VERDE_S = 30.0
+# Segredo (nome ou ARN) que guarda o VERDE_JWT_TOKEN. Vazio: sem recarga (dev local, testes).
+VERDE_SEGREDO_ID = os.environ.get("VERDE_SEGREDO_ID", "")
+# Intervalo mínimo entre duas leituras do segredo: um Verde fora do ar não vira rajada no Secrets Manager.
+INTERVALO_RECARGA_TOKEN_S = 30.0
+_ultima_recarga_token = 0.0
 TENTATIVAS_RETRY_VERDE = 3
 
 MENSAGEM_MOCK = "[verde] VERDE_JWT_TOKEN ausente — modo mock (dev local)"
+# #497: sentinelas do mock da pessoa pelo CPF que fecham a conta dos dígitos verificadores.
+CPF_MOCK_NAO_ENCONTRADO = "00000000191"
+CPF_MOCK_FALHA_INFRA = "66666666070"
 MENSAGEM_CRC_MOCK = (
     "Para dar continuidade ao seu atendimento, favor entrar em contato com a Central de Relacionamento com o Cidadão ligando 129"
 )
@@ -69,6 +82,40 @@ def _agora_ms() -> int:
 def _escapar(valor: str) -> str:
     """encodeURIComponent: só A-Z a-z 0-9 - _ . ! ~ * ' ( ) ficam sem codificar."""
     return quote(valor, safe="!*'()")
+
+
+# --- Recarga do token sem reinício ----------------------------------------------
+
+
+def _ler_token_do_segredo(segredo_id: str) -> str:
+    import boto3  # type: ignore[import-untyped]  # só carrega quando há recarga configurada
+
+    resposta = boto3.client("secretsmanager").get_secret_value(SecretId=segredo_id)
+    return str(json.loads(resposta["SecretString"]).get("VERDE_JWT_TOKEN", ""))
+
+
+async def recarregar_token_verde() -> bool:
+    """Relê o VERDE_JWT_TOKEN do Secrets Manager e o troca em memória. Devolve True
+    só se o token mudou. Nunca lança: qualquer falha mantém o token atual e a
+    chamada segue o caminho normal (handoff humano). Nada do token vai para o log."""
+    global VERDE_JWT_TOKEN, _ultima_recarga_token
+    if not VERDE_SEGREDO_ID:
+        return False
+    agora = time.monotonic()
+    if _ultima_recarga_token and agora - _ultima_recarga_token < INTERVALO_RECARGA_TOKEN_S:
+        return False
+    _ultima_recarga_token = agora
+    try:
+        novo = await asyncio.to_thread(_ler_token_do_segredo, VERDE_SEGREDO_ID)
+    except Exception as erro:
+        logger.error("[verde] recarga do token falhou", **contexto_atual(), err=erro, evento="verde_token_recarga", resultado="erro")
+        return False
+    if not novo or novo == VERDE_JWT_TOKEN:
+        logger.warn("[verde] recarga do token: segredo sem token novo", **contexto_atual(), evento="verde_token_recarga", resultado="igual")
+        return False
+    VERDE_JWT_TOKEN = novo
+    logger.info("[verde] token recarregado do segredo", **contexto_atual(), evento="verde_token_recarga", resultado="trocado")
+    return True
 
 
 # --- Retry de infra (issue #172) ---------------------------------------------
@@ -96,6 +143,19 @@ def _log_http_nao_ok(chamada: str, status: int, duracao_ms: int, **extra: Any) -
     )
 
 
+TIPO_AVISO_VERDE = "verde_fora"
+
+
+def _avisar_verde_fora(chamada: str, status: str) -> None:
+    """#579: aviso da equipe (só produção, no máximo 1 a cada 30 min). Só a chamada e o status, nunca dado do assistido."""
+    avisar_problema(
+        TIPO_AVISO_VERDE,
+        "Verde fora do ar",
+        "As tentativas de falar com o Verde falharam (401, 403, 5xx ou sem resposta) e os atendimentos vão ao humano.",
+        {"Chamada": chamada, "Resposta": status},
+    )
+
+
 @dataclass
 class ResultadoChamadaVerde:
     """`{ok: true, res}` ou `{ok: false, res?, falhaInfra}` de develop."""
@@ -115,6 +175,7 @@ async def chamar_verde_com_retry(chamada: str, montar_requisicao: Callable[[], A
             res = await montar_requisicao()
             duracao_ms = _agora_ms() - inicio
             if res.is_success:
+                avisar_normalizado(TIPO_AVISO_VERDE, "Verde voltou ao normal", "Uma chamada ao Verde deu certo depois da falha avisada.")
                 return ResultadoChamadaVerde(ok=True, res=res)
             if not _eh_auth_ou_infra(res.status_code):
                 _log_http_nao_ok(chamada, res.status_code, duracao_ms)
@@ -123,8 +184,11 @@ async def chamar_verde_com_retry(chamada: str, montar_requisicao: Callable[[], A
                 chamada, res.status_code, duracao_ms, tentativa=tentativa, tentativasRestantes=TENTATIVAS_RETRY_VERDE - tentativa
             )
             if tentativa == TENTATIVAS_RETRY_VERDE:
+                _avisar_verde_fora(chamada, str(res.status_code))
                 return ResultadoChamadaVerde(ok=False, res=res, falha_infra=True)
             await res.aclose()
+            if res.status_code == 401:
+                await recarregar_token_verde()
         except Exception as erro:
             duracao_ms = _agora_ms() - inicio
             logger.error(
@@ -139,6 +203,7 @@ async def chamar_verde_com_retry(chamada: str, montar_requisicao: Callable[[], A
                 tipoErro="auth_ou_infra",
             )
             if tentativa == TENTATIVAS_RETRY_VERDE:
+                _avisar_verde_fora(chamada, "sem resposta")
                 return ResultadoChamadaVerde(ok=False, falha_infra=True)
     return ResultadoChamadaVerde(ok=False, falha_infra=True)  # inalcançável, como em develop
 
@@ -276,6 +341,41 @@ async def consultar_apenado_por_rg(rg: str) -> DadosApenado:
     return cast(DadosApenado, saida)
 
 
+# --- Casos da pessoa (GET /caso/consultar-casos-pessoa/{idPessoa}) ---------------
+
+
+async def consultar_casos_pessoa(id_pessoa: int) -> CasosPessoa:
+    """#558: os processos dos casos de uma pessoa, para conferir se o processo informado é dela.
+
+    Falha de infra ou resposta fora do formato voltam como `consultado: False`, e o chamador decide (hoje, segue como antes).
+    Nada do corpo vai para log: só o resultado e a contagem."""
+    vazio: CasosPessoa = {"consultado": False, "numeros": [], "ids": []}
+    if not VERDE_JWT_TOKEN:
+        logger.warn(MENSAGEM_MOCK, **contexto_atual())
+        return vazio
+    inicio = _agora_ms()
+    url = f"{VERDE_API_URL}/caso/consultar-casos-pessoa/{_escapar(str(id_pessoa))}"
+    resultado = await chamar_verde_com_retry("casos_pessoa", _requisicao("GET", url, com_accept=True, ler_corpo=True))
+    if not resultado.ok or resultado.res is None:
+        await _fechar(resultado)
+        return vazio
+    corpo = _js.json_parse(resultado.res.content)
+    casos = _js.prop(corpo, "dados")
+    if not isinstance(casos, list):
+        return vazio
+    numeros: list[str] = []
+    ids: list[int] = []
+    for caso in casos:
+        numero = _js.prop(caso, "numeroProcesso")
+        if isinstance(numero, str) and (digitos := re.sub(r"\D", "", numero)):
+            numeros.append(digitos)
+        id_processo = _js.prop(caso, "idProcesso")
+        if isinstance(id_processo, int) and not isinstance(id_processo, bool):
+            ids.append(id_processo)
+    _sucesso("casos_pessoa", inicio, casos=len(casos))
+    return {"consultado": True, "numeros": numeros, "ids": ids}
+
+
 # --- Processo (GET /processo/consultar/{numero}) --------------------------------
 
 
@@ -333,9 +433,12 @@ CHAVES_PESSOA_COMPLETA = (*CHAVES_PESSOA, "dataNascimento", "email", "telefonesA
 async def consultar_pessoa_por_cpf(cpf: str, *, completo: bool = False) -> DadosPessoa:
     if not VERDE_JWT_TOKEN:
         logger.warn(MENSAGEM_MOCK, **contexto_atual())
-        if cpf == "00000000000":
+        # #497: o CPF digitado na conversa só chega aqui se fechar a conta dos dígitos verificadores, e as sentinelas
+        # antigas (dígitos iguais) não fecham. Cada uma ganhou uma equivalente que fecha; as antigas continuam valendo para o
+        # CPF que vem da Tykhe, que não passa pela conta.
+        if cpf in ("00000000000", CPF_MOCK_NAO_ENCONTRADO):
             return {"encontrado": False}
-        if cpf == "66666666666":
+        if cpf in ("66666666666", CPF_MOCK_FALHA_INFRA):
             return {"encontrado": False, "falhaInfra": True}
         mock: DadosPessoa = {
             "encontrado": True,
@@ -556,6 +659,29 @@ async def consultar_plantao_vigente() -> list[Plantao]:
     return plantoes
 
 
+async def consultar_feriado_nacional_ou_estadual(data: datetime.date) -> bool | None:
+    """#565: a data é feriado nacional ou estadual? `GET /feriado?data=dd/mm/aaaa`, sem município, então o feriado municipal
+    não conta. `None` quando não deu para saber (falha de infra, formato fora do esperado ou modo mock); o chamador decide.
+    O Verde devolve `dados` como lista quando há feriado e como objeto vazio quando não há."""
+    if not VERDE_JWT_TOKEN:
+        logger.warn(MENSAGEM_MOCK, **contexto_atual())
+        return None
+    inicio = _agora_ms()
+    url = f"{VERDE_API_URL}/feriado?data={_escapar(data.strftime('%d/%m/%Y'))}"
+    resultado = await chamar_verde_com_retry("feriado", _requisicao("GET", url, com_accept=True, ler_corpo=True))
+    if not resultado.ok or resultado.res is None:
+        await _fechar(resultado)
+        return None
+    corpo = _js.json_parse(resultado.res.content)
+    if _js.verdadeiro(_js.prop(corpo, "codigo")):
+        return None
+    _sucesso("feriado", inicio)
+    dados = _js.prop(corpo, "dados")
+    if not isinstance(dados, list):
+        return False
+    return any(_js.prop(f, "tipo") in ("Nacional", "Estadual") for f in dados)
+
+
 async def consultar_orgaos_plantao_violencia_domestica(id_plantao: list[int | None], id_assistido: int) -> OrgaosViolenciaDomestica:
     if not VERDE_JWT_TOKEN:
         logger.warn(MENSAGEM_MOCK, **contexto_atual())
@@ -609,10 +735,25 @@ def _mensagem_de_erro(corpo_erro: Any, resultado: ResultadoChamadaVerde) -> Any:
     return _js.coalesce(_js.opt(corpo_erro, "mensagem"), padrao)
 
 
+# #220 (decisão da Nicole, 2026-11-18): a resposta do Verde não vai mais para o log do encaminhamento e do cadastro.
+# A mensagem de erro é escrita pelo Verde e pode repetir o que foi enviado (nome, CPF, endereço). Fica só o status
+# HTTP e o `codigo` do erro, quando ele é um código curto (texto ou número), como o WhatsApp faz com `erroDetalhe`.
+TAMANHO_MAXIMO_DO_CODIGO = 64
+
+
+def _codigo_do_erro(corpo_erro: Any) -> Any:
+    codigo = _js.opt(corpo_erro, "codigo")
+    if isinstance(codigo, bool) or not isinstance(codigo, str | int):
+        return AUSENTE
+    if isinstance(codigo, str) and (not codigo or len(codigo) > TAMANHO_MAXIMO_DO_CODIGO):
+        return AUSENTE
+    return codigo
+
+
 async def _registrar_falha_de_escrita(chamada: str, resultado: ResultadoChamadaVerde, inicio: int) -> Any:
     corpo_erro = AUSENTE if resultado.res is None else await _ler_json_ou_vazio(resultado.res)
     campos: dict[str, Any] = dict(contexto_atual())
-    _js.definir(campos, "corpo", corpo_erro)
+    _js.definir(campos, "codigo", _codigo_do_erro(corpo_erro))
     if resultado.res is not None:
         campos["status"] = resultado.res.status_code
     logger.error(
@@ -652,7 +793,7 @@ async def criar_encaminhamento_violencia_domestica(dados: DadosEncaminhamento) -
         await _fechar(resultado)
         return {"sucesso": False, "erro": _mensagem_de_erro(corpo_erro, resultado)}
     corpo = await _ler_json_ou_vazio(resultado.res)
-    _sucesso("encaminhamento", inicio, corpo=corpo)
+    _sucesso("encaminhamento", inicio)
     saida: dict[str, Any] = {"sucesso": True}
     _js.definir(saida, "id", _js.opt(_js.prop(corpo, "dados"), "id"))
     return cast(ResultadoEncaminhamento, saida)
@@ -700,7 +841,7 @@ async def cadastrar_pessoa(dados: DadosCadastroPessoa) -> ResultadoCadastroPesso
         await _fechar(resultado)
         return {"sucesso": False, "erro": _mensagem_de_erro(corpo_erro, resultado)}
     corpo = await _ler_json_ou_vazio(resultado.res)
-    _sucesso("cadastroPessoa", inicio, corpo=corpo)
+    _sucesso("cadastroPessoa", inicio)
     id_pessoa = _js.opt(_js.prop(corpo, "dados"), "idPessoa")
     if id_pessoa is AUSENTE:
         return {"sucesso": False, "erro": "Verde não devolveu idPessoa"}

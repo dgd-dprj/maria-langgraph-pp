@@ -9,7 +9,7 @@ Reproduzido de develop, com issues abertas para depois da migração:
 - `pedirConfirmaNome` mostrava o nome do apenado a partir do RG digitado (#236);
   desde a #393, mostra o nome mascarado (primeiro nome e iniciais);
 - a lista de parentescos difere da do SIPEN (#212); desde 2026-11-12, o valor da IA fora da lista vira "Outro";
-- `situacao`, `tipoPreso` ou `regime` com `null` do Verde lançam TypeError no
+- `situacao` ou `regime` com `null` do Verde lançam TypeError no
   `concluir`, como o `null.toUpperCase()` de develop (spec 05, 3.2).
 
 Regra de `undefined` × `null` (spec 05, tabela 0.2): `temProcesso`,
@@ -19,8 +19,10 @@ conflito, decidido como divergência aceita (`None` é o undefined de develop).
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
+import time
 from collections.abc import Mapping
 from typing import Any, TypedDict
 
@@ -39,12 +41,12 @@ from maria.ia.ajuste_qwen import SUFIXO_PARENTESCO, com_ajuste_qwen
 from maria.ia.classificar import classificar_entre_opcoes
 from maria.ia.extrair import extrair_campos_livre
 from maria.ia.reescrever import preparar_pergunta
-from maria.integracoes.verde import STATUS_PROCESSO_NAO_LOCALIZADO, consultar_apenado_por_rg
+from maria.integracoes.verde import STATUS_PROCESSO_NAO_LOCALIZADO, consultar_apenado_por_rg, consultar_casos_pessoa
 from maria.integracoes.verde import consultar_processo_com_status as consultar_processo_verde
 from maria.shared import _js
 from maria.shared.contexto import contexto_atual
+from maria.shared.cpf import cpf_valido
 from maria.shared.logger import logger
-from maria.shared.nomes import nome_mascarado
 from maria.shared.parentesco import PEDEM_PERGUNTA, ler_resposta_parentesco, parentesco_pela_resposta, pergunta_curta
 from maria.shared.respostas import resposta_eh_sim
 from maria.subgrafos.cadastro_pessoa.graph import grafo as subgrafo_cadastro_pessoa
@@ -66,7 +68,7 @@ SITUACOES_PERMITIDAS = frozenset(
         "ABERTO/DOMICÍLIO COVID-19",
     }
 )
-TIPO_PRESO_PERMITIDO = "CONDENADO"
+# #561 (decisão do Felipe, 2026-11-26): o tipo de preso não decide mais; só situação e regime.
 REGIMES_PERMITIDOS = frozenset({"FECHADO", "SEMIABERTO"})
 
 TEXTO_LIVRE = (
@@ -149,30 +151,23 @@ def normalizar_situacao(situacao: Any) -> str:
 
 
 def dados_apenado_atendidos(state: PessoaPresaState) -> bool:
-    # `const { situacao, tipoPreso, regime } = state.dadosApenado ?? {}`
+    # `const { situacao, regime } = state.dadosApenado ?? {}`. O `tipoPreso` saiu da regra na #561.
     dados = _js.coalesce(_ler(state, "dadosApenado"), {})
     situacao = _js.prop(dados, "situacao")
-    tipo_preso = _js.prop(dados, "tipoPreso")
     regime = _js.prop(dados, "regime")
-    if situacao is _js.AUSENTE or tipo_preso is _js.AUSENTE or regime is _js.AUSENTE:
+    if situacao is _js.AUSENTE or regime is _js.AUSENTE:
         return False
     # `&&` com curto-circuito: só o primeiro null encontrado lança.
-    return (
-        normalizar_situacao(situacao) in SITUACOES_PERMITIDAS
-        and _to_upper_case(tipo_preso, "tipoPreso") == TIPO_PRESO_PERMITIDO
-        and _to_upper_case(regime, "regime") in REGIMES_PERMITIDOS
-    )
+    return normalizar_situacao(situacao) in SITUACOES_PERMITIDAS and _to_upper_case(regime, "regime") in REGIMES_PERMITIDOS
 
 
 def _criterio_nao_atendido(dados: Any) -> tuple[str, bool] | None:
     """O 1º critério da #57 que barrou, na ordem do `concluir`, e se foi por falta do dado. None se todos batem."""
-    for campo in ("situacao", "tipoPreso", "regime"):
+    for campo in ("situacao", "regime"):
         valor = _js.prop(dados, campo) if _js.verdadeiro(dados) else _js.AUSENTE
         if valor is _js.AUSENTE or not isinstance(valor, str):
             return campo, True
         if campo == "situacao" and normalizar_situacao(valor) not in SITUACOES_PERMITIDAS:
-            return campo, False
-        if campo == "tipoPreso" and valor.upper() != TIPO_PRESO_PERMITIDO:
             return campo, False
         if campo == "regime" and valor.upper() not in REGIMES_PERMITIDOS:
             return campo, False
@@ -181,11 +176,11 @@ def _criterio_nao_atendido(dados: Any) -> tuple[str, bool] | None:
 
 def campos_de_log_do_fim(values: Mapping[str, Any]) -> dict[str, Any]:
     """#457: o porquê de cada atendimento humano, no `atendimento_finalizado`, só quando se aplica e **sem dado pessoal**:
-    nunca o número do processo, o RG, o nome, a situação, o tipo ou o regime, só o nome do critério.
+    nunca o número do processo, o RG, o nome, a situação ou o regime, só o nome do critério.
 
     - `origem_processo_nao_suportada`: `processoLocalizado` e, quando o Verde achou, `origemProcesso` (o sistema de
       origem, como "PJe"); quando não achou, `statusVerdeProcesso` (400, 404 ou 422).
-    - `dados_pessoa_nao_atendidos`: `criterioNaoAtendido` (`situacao`, `tipoPreso` ou `regime`, o 1º que barrou) e
+    - `dados_pessoa_nao_atendidos`: `criterioNaoAtendido` (`situacao` ou `regime`, o 1º que barrou) e
       `criterioSemDado` (o Verde não mandou esse campo).
     - `rg_nao_encontrado`: `digitosRg`, quantos dígitos tinha o último RG consultado."""
     motivo = values.get("motivoHandoff")
@@ -243,6 +238,14 @@ def texto_rg_invalido(recusa: int) -> str:
     )
 
 
+def texto_rg_parece_cpf(recusa: int) -> str:
+    """#497: a pessoa escreveu um CPF na pergunta do RG. A Maria não consulta o Verde e conta como recusa pelo formato."""
+    return (
+        "Esse número parece um CPF. Preciso do RG da pessoa presa: o número da identidade dela "
+        f"(tentativa {recusa} de {LIMITE_RECUSAS_RG_FORMATO}). Pode escrever só os números ou com pontos e traço."
+    )
+
+
 def texto_tentar_novamente(state: PessoaPresaState) -> str:
     tentativa = _js.coalesce(state.get("tentativasRg"), 1)
     return f"Não encontrei ninguém com esse RG (tentativa {_js.texto_template(tentativa)} de 3). Quer tentar de novo?"
@@ -250,9 +253,8 @@ def texto_tentar_novamente(state: PessoaPresaState) -> str:
 
 def texto_confirma_nome(state: PessoaPresaState) -> str:
     nome = _js.coalesce(_js.opt(_ler(state, "dadosApenado"), "nome"), "essa pessoa")
-    # #393 (decisão da Nicole, 2026-11-04): quem digita o RG de qualquer pessoa não vê o nome completo dela.
-    if isinstance(nome, str) and nome.strip() and nome != "essa pessoa":
-        return f"Confirma que a pessoa presa é {nome_mascarado(nome)}?"
+    # #551 (pedido do Ícaro, 2026-11-25): a confirmação do RG mostra o nome completo; desfaz o item 2 da #393.
+    # A confirmação do CPF do assistido (subgrafo identificar_assistido) continua mascarada.
     return f"Confirma que a pessoa presa é {_js.texto_template(nome)}?"
 
 
@@ -313,10 +315,65 @@ async def pedir_numero_processo(state: PessoaPresaState) -> Atualizacao:
     return {"numeroProcesso": resposta}
 
 
+# #484: a consulta de processo no Verde leva uns 10 s (medido na homologação em 2026-11-27) e a Tykhe desiste de uma
+# resposta em cerca de 11 s e repete a mensagem. Por isso a consulta roda em segundo plano, enquanto a Maria já pergunta o
+# RG, e o resultado só é esperado no `concluir`, que é onde ele é usado. A tarefa fica em memória, por conversa; se ela
+# se perdeu (a conversa continuou em outro processo, ou houve reinício), o `concluir` consulta na hora, como antes.
+PRAZO_ESPERA_PROCESSO_S = 20.0
+RETENCAO_CONSULTA_PROCESSO_S = 600.0
+_ResultadoProcesso = tuple[Any, int | None]
+_consultas_processo: dict[str, tuple[asyncio.Task[_ResultadoProcesso], float]] = {}
+
+
+async def _consultar_processo_sem_lancar(numero: str) -> _ResultadoProcesso:
+    """A consulta que roda em segundo plano nunca lança: qualquer erro vira "não encontrado", e o `concluir` encaminha
+    ao atendimento humano, como na consulta de antes."""
+    try:
+        return await consultar_processo_verde(numero)
+    except Exception as erro:
+        logger.error("[pessoa-presa] consulta do processo falhou", **contexto_atual(), err=erro, evento="processo_consulta_erro")
+        return {"encontrado": False}, None
+
+
+def _esquecer_consultas_antigas() -> None:
+    limite = time.monotonic() - RETENCAO_CONSULTA_PROCESSO_S
+    for chave in [c for c, (tarefa, criada) in _consultas_processo.items() if criada < limite and tarefa.done()]:
+        del _consultas_processo[chave]
+
+
 async def consultar_processo(state: PessoaPresaState) -> Atualizacao:
-    # Sem contagem de tentativas: o processo não tem retry neste fluxo.
-    dados, status = await consultar_processo_verde(_js.coalesce(state.get("numeroProcesso"), ""))
-    return {"dadosProcesso": dados, "statusConsultaProcesso": status}
+    # Sem contagem de tentativas: o processo não tem retry neste fluxo. Não espera o Verde: o resultado entra no estado
+    # no `concluir` (#484).
+    chat_id = contexto_atual().get("chatId")
+    if not isinstance(chat_id, str):
+        # Sem conversa identificada (não acontece pela API): consulta na hora, como antes.
+        dados, status = await consultar_processo_verde(_js.coalesce(state.get("numeroProcesso"), ""))
+        return {"dadosProcesso": dados, "statusConsultaProcesso": status}
+    _esquecer_consultas_antigas()
+    tarefa = asyncio.create_task(_consultar_processo_sem_lancar(_js.coalesce(state.get("numeroProcesso"), "")))
+    _consultas_processo[chat_id] = (tarefa, time.monotonic())
+    return {}
+
+
+async def _resultado_da_consulta_de_processo(state: PessoaPresaState) -> _ResultadoProcesso:
+    """O `dadosProcesso` e o status da consulta: do estado (consulta feita na hora), da tarefa em segundo plano (#484) ou,
+    se ela se perdeu, de uma consulta nova. Sem número de processo, não consulta (o `concluir` segue como antes)."""
+    if "dadosProcesso" in state:
+        return state.get("dadosProcesso"), state.get("statusConsultaProcesso")
+    if "numeroProcesso" not in state:
+        # A pergunta do número foi pulada (`temProcesso: null`): não houve consulta, e o `concluir` segue como antes.
+        return _js.AUSENTE, None
+    chat_id = contexto_atual().get("chatId")
+    achada = _consultas_processo.pop(chat_id, None) if isinstance(chat_id, str) else None
+    if achada is None:
+        return await _consultar_processo_sem_lancar(_js.coalesce(state.get("numeroProcesso"), ""))
+    tarefa, _ = achada
+    try:
+        return await asyncio.wait_for(asyncio.shield(tarefa), timeout=PRAZO_ESPERA_PROCESSO_S)
+    except TimeoutError:
+        tarefa.cancel()
+        logger.warn("[pessoa-presa] consulta do processo não terminou no prazo", **contexto_atual(), evento="processo_consulta_demorou")
+        return {"encontrado": False}, None
 
 
 async def preparar_pergunta_rg(state: PessoaPresaState) -> Atualizacao:
@@ -337,19 +394,22 @@ def depois_de_tem_processo(state: PessoaPresaState) -> str:
 
 
 def depois_de_pedir_rg(state: PessoaPresaState) -> str:
-    return "valido" if rg_formato_valido(_js.coalesce(state.get("rg"), "")) else "invalido"
+    rg = _js.coalesce(state.get("rg"), "")
+    # #497: um CPF tem o formato de um RG (só números), mas não vai ao Verde.
+    return "valido" if rg_formato_valido(rg) and not cpf_valido(rg) else "invalido"
 
 
 async def recusar_rg(state: PessoaPresaState) -> Atualizacao:
     """#394: conta a recusa pelo formato e registra o evento, sem o que a pessoa digitou (só quantos dígitos havia e
-    se havia letra)."""
+    se havia letra). #497: um CPF no lugar do RG conta igual, com o evento `rg_parece_cpf`."""
     rg = state.get("rg")
     texto = rg if isinstance(rg, str) else ""
     recusas = _js.coalesce(state.get("recusasRgFormato"), 0) + 1
+    parece_cpf = cpf_valido(texto)
     logger.info(
-        "RG recusado pelo formato",
+        "RG recusado: parece um CPF" if parece_cpf else "RG recusado pelo formato",
         **contexto_atual(),
-        evento="rg_recusado_formato",
+        evento="rg_parece_cpf" if parece_cpf else "rg_recusado_formato",
         recusa=recusas,
         digitos=sum(c in "0123456789" for c in texto),
         temLetra=any(c.isalpha() for c in texto),
@@ -367,7 +427,9 @@ async def rg_formato_invalido(state: PessoaPresaState) -> Atualizacao:
 
 
 async def preparar_pergunta_rg_invalido(state: PessoaPresaState) -> Atualizacao:
-    preparado = await preparar_pergunta("rgInvalido", texto_rg_invalido(_js.coalesce(state.get("recusasRgFormato"), 1)))
+    recusa = _js.coalesce(state.get("recusasRgFormato"), 1)
+    texto = texto_rg_parece_cpf(recusa) if cpf_valido(state.get("rg")) else texto_rg_invalido(recusa)
+    preparado = await preparar_pergunta("rgInvalido", texto)
     # `{ ...preparado, rg: undefined }`: limpa o RG inválido para o pedirRg
     # perguntar de novo (regra de estado: undefined no canal vira None).
     return {**preparado, "rg": None}
@@ -416,7 +478,10 @@ async def pergunta_tentar_novamente(state: PessoaPresaState) -> Atualizacao:
 def depois_de_pergunta_tentar(state: PessoaPresaState) -> str:
     if not _js.verdadeiro(_ler(state, "querTentarNovamente")):
         return "naoConfirmado"
-    return "consultarApenado" if _js.verdadeiro(_ler(state, "digitouRgDireto")) else "pedirRg"
+    if not _js.verdadeiro(_ler(state, "digitouRgDireto")):
+        return "pedirRg"
+    # #497: um CPF digitado direto no "quer tentar de novo?" também não vai ao Verde.
+    return "recusarRg" if cpf_valido(state.get("rg")) else "consultarApenado"
 
 
 async def preparar_pergunta_confirma_nome(state: PessoaPresaState) -> Atualizacao:
@@ -507,6 +572,34 @@ async def pedir_parentesco(state: PessoaPresaState) -> Atualizacao:
     }
 
 
+async def processo_e_do_rg(state: PessoaPresaState) -> bool:
+    """#558: o processo informado está entre os casos da pessoa do RG? Falso só quando o Verde respondeu e o processo não
+    está lá. Sem número, sem `idPessoa` ou com a consulta de casos falhando (infra, mock), segue como antes (True):
+    não derruba quem está certo. O log leva o resultado e a contagem, nunca o número do processo, o RG nem o corpo."""
+    numero = state.get("numeroProcesso")
+    id_pessoa = _js.opt(_ler(state, "dadosApenado"), "idPessoa")
+    if not isinstance(numero, str) or not isinstance(id_pessoa, int) or isinstance(id_pessoa, bool):
+        return True
+    casos = await consultar_casos_pessoa(id_pessoa)
+    if not casos["consultado"]:
+        logger.warn(
+            "[pessoa-presa] conferência do processo com o RG não feita; segue como antes",
+            **contexto_atual(),
+            evento="processo_rg_nao_conferido",
+        )
+        return True
+    id_processo = _js.opt(_ler(state, "dadosProcesso"), "id")
+    if re.sub(r"\D", "", numero) in casos["numeros"] or (isinstance(id_processo, int) and id_processo in casos["ids"]):
+        return True
+    logger.info(
+        "[pessoa-presa] o processo não está entre os casos da pessoa do RG",
+        **contexto_atual(),
+        evento="processo_nao_vinculado_ao_rg",
+        casos=len(casos["numeros"]),
+    )
+    return False
+
+
 async def concluir(state: PessoaPresaState) -> Atualizacao:
     if state.get("temProcesso") is False:
         return {
@@ -514,19 +607,32 @@ async def concluir(state: PessoaPresaState) -> Atualizacao:
             "motivoHandoff": "sem_numero_processo",
             "mensagemFinal": MENSAGEM_HANDOFF_SEM_NUMERO_PROCESSO,
         }
+    # #484: o resultado da consulta de processo (feita em segundo plano desde que a pessoa informou o número) entra no
+    # estado aqui, para o resumo do atendimento e o log do fim terem os mesmos campos de antes.
+    gravar: Atualizacao = {}
+    if "dadosProcesso" not in state:
+        dados_processo, status_processo = await _resultado_da_consulta_de_processo(state)
+        if dados_processo is not _js.AUSENTE:
+            gravar = {"dadosProcesso": dados_processo, "statusConsultaProcesso": status_processo}
+            state = {**state, **gravar}  # type: ignore[typeddict-item]
     if _js.opt(_ler(state, "dadosProcesso"), "origem") != ORIGEM_PROCESSO_SUPORTADA:
         # #341/#352: o motivo continua o mesmo (o contrato não muda); só a mensagem
         # deixa de falar em origem quando o Verde respondeu que não achou o número.
         nao_localizado = state.get("statusConsultaProcesso") in STATUS_PROCESSO_NAO_LOCALIZADO
         return {
+            **gravar,
             "statusFinal": "handoff_humano",
             "motivoHandoff": "origem_processo_nao_suportada",
             "mensagemFinal": MENSAGEM_HANDOFF_PROCESSO_NAO_LOCALIZADO if nao_localizado else MENSAGEM_HANDOFF_ORIGEM_NAO_SUPORTADA,
         }
+    if not await processo_e_do_rg(state):
+        # #558 (decisão do Icaro, 2026-11-26): o assistido não é avisado do motivo. Sem mensagemFinal: a rota usa a
+        # mensagemHandoff do FluxoConfig, a mesma dos outros encaminhamentos.
+        return {**gravar, "statusFinal": "handoff_humano", "motivoHandoff": "processo_nao_vinculado_ao_rg"}
     if not dados_apenado_atendidos(state):
         # Sem mensagemFinal: a rota usa a mensagemHandoff do FluxoConfig.
-        return {"statusFinal": "handoff_humano", "motivoHandoff": "dados_pessoa_nao_atendidos"}
-    return {"statusFinal": "concluido"}
+        return {**gravar, "statusFinal": "handoff_humano", "motivoHandoff": "dados_pessoa_nao_atendidos"}
+    return {**gravar, "statusFinal": "concluido"}
 
 
 async def nao_confirmado(state: PessoaPresaState) -> Atualizacao:
@@ -642,7 +748,7 @@ _construtor.add_edge("prepararPerguntaTentarNovamente", "perguntaTentarNovamente
 _construtor.add_conditional_edges(
     "perguntaTentarNovamente",
     depois_de_pergunta_tentar,
-    {"pedirRg": "prepararPerguntaRg", "naoConfirmado": "naoConfirmado", "consultarApenado": "consultarApenado"},
+    {"pedirRg": "prepararPerguntaRg", "naoConfirmado": "naoConfirmado", "consultarApenado": "consultarApenado", "recusarRg": "recusarRg"},
 )
 _construtor.add_edge("prepararPerguntaConfirmaNome", "pedirConfirmaNome")
 _construtor.add_conditional_edges(

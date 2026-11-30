@@ -1,0 +1,144 @@
+"""GET /status/dependencias (#581): chave própria, rota desligada sem ela, texto fixo, sem vazar exceção, URL nem token."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import AsyncIterator, Iterator
+
+import httpx
+import pytest
+
+from maria.api import status
+from maria.app import criar_app
+from maria.integracoes import verde
+
+CHAVE_DO_STATUS = "chave-do-status-dos-testes"
+BASE = "/status/dependencias"
+SEGREDO_DO_TOKEN = "token-ficticio-do-verde"
+
+
+def bearer(chave: str) -> dict[str, str]:
+    return {"authorization": f"Bearer {chave}"}
+
+
+@pytest.fixture(autouse=True)
+def _limpar_cache() -> Iterator[None]:
+    status._cache_verde = None
+    yield
+    status._cache_verde = None
+
+
+@pytest.fixture
+async def cliente_status(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[httpx.AsyncClient]:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("STATUS_API_KEY", CHAVE_DO_STATUS)
+    app = criar_app(pre_aquecer=False)
+    async with app.router.lifespan_context(app):
+        transporte = httpx.ASGITransport(app=app, client=("127.0.0.1", 50000))
+        async with httpx.AsyncClient(transport=transporte, base_url="http://127.0.0.1:3001") as c:
+            yield c
+
+
+def _simular(monkeypatch: pytest.MonkeyPatch, banco: dict[str, object], verde: dict[str, object]) -> None:
+    async def consultar_banco() -> dict[str, object]:
+        return banco
+
+    async def consultar_verde() -> dict[str, object]:
+        return verde
+
+    monkeypatch.setattr(status, "_consultar_banco", consultar_banco)
+    monkeypatch.setattr(status, "_consultar_verde", consultar_verde)
+
+
+async def test_sem_a_variavel_a_rota_nao_existe(cliente: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    assert not status.ligado()
+    assert (await cliente.get(BASE, headers=auth)).status_code == 404
+
+
+async def test_so_a_chave_do_status_abre_a_rota(cliente_status: httpx.AsyncClient) -> None:
+    assert (await cliente_status.get(BASE)).status_code == 401
+    assert (await cliente_status.get(BASE, headers=bearer(os.environ["API_KEY"]))).status_code == 401
+    assert (await cliente_status.get("/fluxos", headers=bearer(CHAVE_DO_STATUS))).status_code == 401
+
+
+async def test_devolve_banco_e_verde(cliente_status: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _simular(monkeypatch, {"ok": True, "detalhe": "respondeu"}, {"ok": False, "detalhe": "token expirado"})
+    r = await cliente_status.get(BASE, headers=bearer(CHAVE_DO_STATUS))
+    assert r.status_code == 200
+    corpo = r.json()
+    assert corpo["banco"] == {"ok": True, "detalhe": "respondeu"}
+    assert corpo["verde"] == {"ok": False, "detalhe": "token expirado"}
+    assert set(corpo) == {"lidoEm", "banco", "verde"}
+
+
+async def test_a_subida_falha_se_a_chave_for_igual_a_outra(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("STATUS_API_KEY", os.environ["API_KEY"])
+    with pytest.raises(RuntimeError):
+        criar_app(pre_aquecer=False)
+    monkeypatch.setenv("STATUS_API_KEY", CHAVE_DO_STATUS)
+    monkeypatch.setenv("VERSOES_API_KEY", CHAVE_DO_STATUS)
+    with pytest.raises(RuntimeError):
+        criar_app(pre_aquecer=False)
+
+
+def _resposta(codigo: int, corpo: object = None) -> httpx.Response:
+    return httpx.Response(codigo, json=corpo) if corpo is not None else httpx.Response(codigo, text="x")
+
+
+@pytest.mark.parametrize(
+    ("resposta", "ok", "detalhe"),
+    [
+        (_resposta(200, {"dados": {"valido": True, "expirado": False, "revogado": False}}), True, "token válido"),
+        (_resposta(200, {"valido": True}), True, "token válido"),
+        (_resposta(200, {"dados": {"revogado": True}}), False, "token revogado"),
+        (_resposta(200, {"dados": {"expirado": True}}), False, "token expirado"),
+        (_resposta(200, {"dados": {"valido": False}}), False, "token inválido"),
+        (_resposta(200, {"outra": 1}), False, "resposta do Verde em formato inesperado"),
+        (_resposta(200), False, "resposta do Verde ilegível"),
+        (_resposta(401, {"codigo": "NAO_AUTORIZADO"}), False, "token recusado ou Verde com problema (HTTP 401)"),
+        (_resposta(503), False, "token recusado ou Verde com problema (HTTP 503)"),
+    ],
+)
+def test_leitura_do_status_do_token(resposta: httpx.Response, ok: bool, detalhe: str) -> None:
+    assert status._ler_status_do_token(resposta) == {"ok": ok, "detalhe": detalhe}
+
+
+async def test_verde_sem_resposta_nao_vaza_a_excecao(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Cliente:
+        async def get(self, url: str, headers: dict[str, str]) -> httpx.Response:
+            raise httpx.ConnectError(f"falha em {url} com {headers['authorization']}")
+
+    monkeypatch.setattr(status, "obter_cliente_http", lambda: Cliente())
+    monkeypatch.setattr(verde, "VERDE_JWT_TOKEN", SEGREDO_DO_TOKEN)
+    resultado = await status._consultar_verde()
+    assert resultado == {"ok": False, "detalhe": "sem resposta do Verde"}
+    assert SEGREDO_DO_TOKEN not in str(resultado)
+
+
+async def test_verde_so_e_consultado_uma_vez_a_cada_30_segundos(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas: list[str] = []
+
+    class Cliente:
+        async def get(self, url: str, headers: dict[str, str]) -> httpx.Response:
+            chamadas.append(url)
+            return _resposta(200, {"dados": {"valido": True}})
+
+    monkeypatch.setattr(status, "obter_cliente_http", lambda: Cliente())
+    assert (await status._consultar_verde())["ok"] is True
+    assert (await status._consultar_verde())["ok"] is True
+    assert len(chamadas) == 1
+    assert chamadas[0].endswith("/autenticacao/token/status")
+
+
+async def test_banco_fora_nao_vaza_a_excecao(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://usuario:senha-ficticia@host-que-nao-existe.invalid/db")
+
+    class PoolQuebrado:
+        def connection(self) -> object:
+            raise RuntimeError("senha-ficticia no erro")
+
+        async def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(status, "criar_pool", lambda url: PoolQuebrado())
+    assert await status._consultar_banco() == {"ok": False, "detalhe": "falha ao consultar"}

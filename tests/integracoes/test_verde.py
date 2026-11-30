@@ -80,6 +80,55 @@ async def test_401_retenta_e_sucede_depois() -> None:
     assert resultado.ok is True
 
 
+async def test_401_recarrega_o_token_do_segredo_e_a_proxima_tentativa_usa_o_novo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(verde, "VERDE_SEGREDO_ID", "segredo-de-teste")
+    monkeypatch.setattr(verde, "VERDE_JWT_TOKEN", "token-velho")
+    monkeypatch.setattr(verde, "_ultima_recarga_token", 0.0)
+    monkeypatch.setattr(verde, "_ler_token_do_segredo", lambda _id: "token-novo")
+    usados: list[str] = []
+
+    async def montar() -> httpx.Response:
+        usados.append(verde.VERDE_JWT_TOKEN)
+        return resposta(401 if verde.VERDE_JWT_TOKEN == "token-velho" else 200)
+
+    resultado = await verde.chamar_verde_com_retry("teste", montar)
+    assert usados == ["token-velho", "token-novo"]
+    assert resultado.ok is True
+
+
+async def test_recarga_sem_segredo_configurado_nao_faz_nada(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(verde, "VERDE_SEGREDO_ID", "")
+    assert await verde.recarregar_token_verde() is False
+
+
+async def test_recarga_que_falha_mantem_o_token_e_nao_lanca(monkeypatch: pytest.MonkeyPatch) -> None:
+    def falhar(_id: str) -> str:
+        raise RuntimeError("sem permissão")
+
+    monkeypatch.setattr(verde, "VERDE_SEGREDO_ID", "segredo-de-teste")
+    monkeypatch.setattr(verde, "VERDE_JWT_TOKEN", "token-velho")
+    monkeypatch.setattr(verde, "_ultima_recarga_token", 0.0)
+    monkeypatch.setattr(verde, "_ler_token_do_segredo", falhar)
+    assert await verde.recarregar_token_verde() is False
+    assert verde.VERDE_JWT_TOKEN == "token-velho"
+
+
+async def test_recarga_respeita_o_intervalo_minimo(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas: list[str] = []
+
+    def ler(segredo_id: str) -> str:
+        chamadas.append(segredo_id)
+        return "token-novo"
+
+    monkeypatch.setattr(verde, "VERDE_SEGREDO_ID", "segredo-de-teste")
+    monkeypatch.setattr(verde, "VERDE_JWT_TOKEN", "token-velho")
+    monkeypatch.setattr(verde, "_ultima_recarga_token", 0.0)
+    monkeypatch.setattr(verde, "_ler_token_do_segredo", ler)
+    assert await verde.recarregar_token_verde() is True
+    assert await verde.recarregar_token_verde() is False
+    assert len(chamadas) == 1
+
+
 async def test_403_retenta_igual_401_e_500() -> None:
     c = _Contador()
 
@@ -554,6 +603,117 @@ def _linhas_brutas(texto: str) -> list[str]:
     return [linha for linha in texto.splitlines() if linha.strip()]
 
 
+# --- #220: a resposta do Verde fora do log do encaminhamento e do cadastro ---------------------------------------------
+# Decisão da Nicole (2026-11-18): fica só o status HTTP e o `codigo` do erro. Os dados abaixo são inventados.
+
+NOME_FICTICIO = "PESSOA FICTICIA DA SILVA"
+CPF_FICTICIO = "98765432100"
+DADOS_CADASTRO = {"nome": NOME_FICTICIO, "cpf": CPF_FICTICIO, "dataNascimento": "2000-01-01"}
+DADOS_ENCAMINHAMENTO = {"idPessoa": 1, "idOrgao": 2, "urgente": True}
+
+
+def _linhas_com(saida: str, msg: str) -> list[dict[str, object]]:
+    return [linha for linha in (json.loads(x) for x in _linhas_brutas(saida)) if linha["msg"] == msg]
+
+
+async def _escrever(chamada: str) -> object:
+    if chamada == "cadastroPessoa":
+        return await verde.cadastrar_pessoa(DADOS_CADASTRO)  # type: ignore[arg-type]
+    return await verde.criar_encaminhamento_violencia_domestica(DADOS_ENCAMINHAMENTO)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("chamada", ["cadastroPessoa", "encaminhamento"])
+async def test_220_falha_registra_so_status_e_codigo(verde_real: TransporteFalso, capsys: pytest.CaptureFixture[str], chamada: str) -> None:
+    mensagem = f"Pessoa {NOME_FICTICIO} (CPF {CPF_FICTICIO}) já cadastrada anteriormente"
+
+    async def tratar(_req: httpx.Request) -> httpx.Response:
+        return json_ok({"codigo": "PESSOA_JA_CADASTRADA", "mensagem": mensagem}, 400)
+
+    verde_real.tratador = tratar
+    capsys.readouterr()
+    resultado = await _escrever(chamada)
+    saida = capsys.readouterr().out
+    [linha] = _linhas_com(saida, f"[verde] {chamada}: falhou, corpo de erro da Verde")
+    assert {k: linha[k] for k in ("status", "codigo", "evento", "chamada", "resultado")} == {
+        "status": 400,
+        "codigo": "PESSOA_JA_CADASTRADA",
+        "evento": "verde_chamada",
+        "chamada": chamada,
+        "resultado": "nao_ok",
+    }
+    assert "corpo" not in linha and "mensagem" not in linha
+    assert NOME_FICTICIO not in saida and CPF_FICTICIO not in saida
+    # O que volta para o fluxo não muda neste PR: a mensagem do Verde segue em `erro`.
+    assert resultado == {"sucesso": False, "erro": mensagem}
+
+
+@pytest.mark.parametrize(
+    ("chamada", "resposta"),
+    [
+        ("cadastroPessoa", {"dados": {"idPessoa": 5, "nome": NOME_FICTICIO, "cpf": CPF_FICTICIO}}),
+        ("encaminhamento", {"dados": {"id": 9, "urgente": True, "nomeAssistido": NOME_FICTICIO}}),
+    ],
+)
+async def test_220_sucesso_nao_registra_o_corpo(
+    verde_real: TransporteFalso, capsys: pytest.CaptureFixture[str], chamada: str, resposta: dict[str, object]
+) -> None:
+    async def tratar(_req: httpx.Request) -> httpx.Response:
+        return json_ok(resposta, 201)
+
+    verde_real.tratador = tratar
+    capsys.readouterr()
+    resultado = await _escrever(chamada)
+    saida = capsys.readouterr().out
+    [linha] = [json.loads(x) for x in _linhas_brutas(saida)]
+    assert linha["msg"] == f"[verde] {chamada}: chamada concluída"
+    assert linha["resultado"] == "sucesso" and isinstance(linha["duracaoMs"], int)
+    assert "corpo" not in linha
+    assert NOME_FICTICIO not in saida and CPF_FICTICIO not in saida
+    assert resultado == ({"sucesso": True, "idPessoa": 5} if chamada == "cadastroPessoa" else {"sucesso": True, "id": 9})
+
+
+@pytest.mark.parametrize(
+    ("corpo", "codigo"),
+    [
+        ({"codigo": 409, "mensagem": "x"}, 409),
+        ({"codigo": "X" * 64}, "X" * 64),
+        ({"codigo": "X" * 65}, None),  # longo demais para ser um código: pode ser texto livre
+        ({"codigo": ""}, None),
+        ({"codigo": True}, None),
+        ({"codigo": {"nome": NOME_FICTICIO}}, None),
+        ({"codigo": [CPF_FICTICIO]}, None),
+        ({"mensagem": "sem código"}, None),
+        ([], None),
+    ],
+)
+async def test_220_codigo_so_entra_quando_e_um_codigo_curto(
+    verde_real: TransporteFalso, capsys: pytest.CaptureFixture[str], corpo: object, codigo: object
+) -> None:
+    async def tratar(_req: httpx.Request) -> httpx.Response:
+        return json_ok(corpo, 422)
+
+    verde_real.tratador = tratar
+    capsys.readouterr()
+    await _escrever("cadastroPessoa")
+    [linha] = _linhas_com(capsys.readouterr().out, "[verde] cadastroPessoa: falhou, corpo de erro da Verde")
+    assert linha.get("codigo") == codigo
+    assert ("codigo" in linha) is (codigo is not None)
+    assert linha["status"] == 422
+
+
+async def test_220_falha_de_infra_nao_tem_status_nem_codigo(verde_real: TransporteFalso, capsys: pytest.CaptureFixture[str]) -> None:
+    async def cair(_req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("sem rede")
+
+    verde_real.tratador = cair
+    capsys.readouterr()
+    assert await _escrever("cadastroPessoa") == {"sucesso": False, "erro": "falha na chamada ao Verde (infra esgotada)"}
+    linhas = [json.loads(x) for x in _linhas_brutas(capsys.readouterr().out)]
+    final = [x for x in linhas if x["msg"] == "[verde] cadastroPessoa: falhou, corpo de erro da Verde"]
+    assert len(final) == 1
+    assert "status" not in final[0] and "codigo" not in final[0] and "corpo" not in final[0]
+
+
 # --- Consulta completa da pessoa (#433): data de nascimento, e-mail e telefones só quando pedido ----------------------
 
 CORPO_PESSOA = {
@@ -636,3 +796,88 @@ async def test_446_falha_de_infra_na_consulta_completa_nao_leva_status(verde_rea
 
     verde_real.tratador = tratar
     assert await verde.consultar_pessoa_por_cpf("1", completo=True) == {"encontrado": False, "falhaInfra": True}
+
+
+# --- #558: casos da pessoa (GET /caso/consultar-casos-pessoa/{idPessoa}) ------------------------------------------
+
+
+async def test_558_casos_da_pessoa_devolvem_so_digitos_e_ids(verde_real: TransporteFalso) -> None:
+    async def tratador(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "dados": [
+                    {"numeroProcesso": "0130854-84.2017.8.19.0001", "idProcesso": 926, "assunto": {"nome": "x"}},
+                    {"numeroProcesso": "00590785520168190002", "idProcesso": "nao-e-numero"},
+                    {"numeroProcesso": None, "idProcesso": 7},
+                    {"andamentos": []},
+                ]
+            },
+        )
+
+    verde_real.tratador = tratador
+    casos = await verde.consultar_casos_pessoa(2861514)
+    assert casos == {"consultado": True, "numeros": ["01308548420178190001", "00590785520168190002"], "ids": [926, 7]}
+    assert verde_real.requisicoes[0].url.raw_path == b"/api/integra/caso/consultar-casos-pessoa/2861514"
+    assert verde_real.requisicoes[0].headers["authorization"] == "Bearer token-de-teste"
+
+
+@pytest.mark.parametrize("corpo", [{"dados": {}}, {"dados": None}, {}, {"dados": "x"}])
+async def test_558_resposta_fora_do_formato_nao_conta_como_consultada(verde_real: TransporteFalso, corpo: dict[str, object]) -> None:
+    async def tratador(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=corpo)
+
+    verde_real.tratador = tratador
+    assert await verde.consultar_casos_pessoa(1) == {"consultado": False, "numeros": [], "ids": []}
+
+
+@pytest.mark.parametrize("status", [404, 500])
+async def test_558_erro_do_verde_nao_conta_como_consultada(verde_real: TransporteFalso, status: int) -> None:
+    async def tratador(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(status)
+
+    verde_real.tratador = tratador
+    assert (await verde.consultar_casos_pessoa(1))["consultado"] is False
+
+
+async def test_558_sem_token_nao_consulta_e_nao_barra(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(verde, "VERDE_JWT_TOKEN", "")
+    assert await verde.consultar_casos_pessoa(1) == {"consultado": False, "numeros": [], "ids": []}
+
+
+# --- #565: feriado nacional ou estadual (GET /feriado?data=dd/mm/aaaa) -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("corpo", "esperado"),
+    [
+        ({"dados": [{"tipo": "Nacional", "nome": "Natal"}]}, True),
+        ({"dados": [{"tipo": "Estadual", "nome": "Dia da Consciência Negra"}]}, True),
+        ({"dados": [{"tipo": "Municipal", "nome": "Feriado Municipal", "municipio": "Rio de Janeiro"}]}, False),
+        ({"dados": {}}, False),
+        ({"dados": []}, False),
+        ({"dados": [{"tipo": "Municipal"}, {"tipo": "Estadual"}]}, True),
+        ({"codigo": "FORMATO_DE_DATA_INVALIDO", "mensagem": "x"}, None),
+    ],
+)
+async def test_565_feriado_nacional_ou_estadual(verde_real: TransporteFalso, corpo: dict[str, object], esperado: bool | None) -> None:
+    import datetime
+
+    async def tratador(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=corpo)
+
+    verde_real.tratador = tratador
+    assert await verde.consultar_feriado_nacional_ou_estadual(datetime.date(2026, 12, 25)) is esperado
+    assert verde_real.requisicoes[0].url.raw_path == b"/api/integra/feriado?data=25%2F12%2F2026", "dd/mm/aaaa, sem município"
+
+
+async def test_565_feriado_erro_do_verde_ou_sem_token_nao_sabe(verde_real: TransporteFalso, monkeypatch: pytest.MonkeyPatch) -> None:
+    import datetime
+
+    async def tratador(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(500)
+
+    verde_real.tratador = tratador
+    assert await verde.consultar_feriado_nacional_ou_estadual(datetime.date(2026, 12, 25)) is None
+    monkeypatch.setattr(verde, "VERDE_JWT_TOKEN", "")
+    assert await verde.consultar_feriado_nacional_ou_estadual(datetime.date(2026, 12, 25)) is None
