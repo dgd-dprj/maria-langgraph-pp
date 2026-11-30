@@ -55,3 +55,6 @@ async def test_parcial_do_dia_conta_so_hoje_em_brasilia(banco_de_negocio: psycop
     ontem = status.janela_do_dia()[0].date() - timedelta(days=1)
     anterior = await status._consultar_hoje(ontem)
     assert anterior["total"] == 1 and anterior["voltaramParaTykhe"] == {"total": 1, "porTipoCaso": {"outros": 1}}
+    # O mês fechado (`?mes=`, resumo mensal): o mês de hoje tem ao menos os 4 de hoje.
+    hoje = status.janela_do_dia()[0]
+    assert (await status._consultar_hoje(mes=(hoje.year, hoje.month)))["total"] >= 4

@@ -75,7 +75,7 @@ variable "avisos_emails" {
 }
 
 variable "avisos_resumo_diario" {
-  description = "Liga o resumo diário em imagem (#587): layer do Pillow e agenda das 8h. Precisa do zip de scripts/construir_layer_pillow.sh em .build/."
+  description = "Liga o resumo diário em imagem (#587): layer do Pillow e as agendas (diária às 9h, mensal no dia 1º às 10h, de Brasília). Precisa do zip de scripts/construir_layer_pillow.sh em .build/."
   type        = bool
   default     = false
 }
