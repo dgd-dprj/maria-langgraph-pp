@@ -54,6 +54,7 @@ Todas ficam no `.env` (carregado no boot) ou no ambiente. Sem `DATABASE_URL`, tu
 | `VERDE_API_URL` | homologação do Verde | Endereço da API do Verde |
 | `VERDE_JWT_TOKEN` | ausente | Token do Verde. Sem ele, todas as chamadas ao Verde são simuladas |
 | `VERDE_CLIENT_ID` | ausente | Enviado ao Verde no cabeçalho `x-client-id` |
+| `AVISOS_TOPIC_ARN` | ausente | ARN do tópico SNS de avisos da equipe (#579). Só com ele **e** `MARIA_AMBIENTE=producao` a Maria avisa o grupo do Telegram quando o Verde cai ou um atendimento vai ao humano por erro (no máximo 1 aviso a cada 30 min por tipo). Sem ele, nada é publicado |
 | `VERDE_SEGREDO_ID` | ausente | Nome ou ARN do segredo que guarda o `VERDE_JWT_TOKEN`. Com ele, a Maria relê o token ao receber 401 do Verde, sem reiniciar. Sem ele, o token só é lido no boot |
 | `EMAIL_NUDECON_URL` | ausente | Endereço da função Lambda `maria-email-nudecon`, que a Maria chama ao concluir o plano de saúde no Rio (#405). Sem ele (ou sem a chave) o envio não acontece e a conversa vai ao atendimento humano; só com `APP_ENV=test` é simulado |
 | `EMAIL_NUDECON_API_KEY` | ausente | Chave enviada à função em `Authorization: Bearer` |
@@ -61,6 +62,7 @@ Todas ficam no `.env` (carregado no boot) ou no ambiente. Sem `DATABASE_URL`, tu
 | `WHATSAPP_PHONE_NUMBER_ID` | ausente | Número do WhatsApp na Meta. Sem ele (ou sem o token), o envio é simulado e só registrado no log |
 | `WHATSAPP_ACCESS_TOKEN` | ausente | Token da Meta para enviar mensagens |
 | `WHATSAPP_VERIFY_TOKEN` | ausente | Token da verificação do webhook (`GET /webhook/whatsapp`). **Também liga as rotas do webhook (#339):** sem ele, `GET` e `POST /webhook/whatsapp` não existem (404), como na produção. Para testar a ponte localmente, basta defini-lo; o envio segue simulado sem `WHATSAPP_ACCESS_TOKEN` |
+| `STATUS_API_KEY` | ausente | Bearer **próprio** de `GET /status/dependencias` (#581), que o bot do Telegram usa no `/status` para saber se o banco e o Verde estão de pé. Diferente da `API_KEY` e da `VERSOES_API_KEY` (a subida falha se forem iguais). **Sem ela a rota não existe (404).** A resposta leva só `ok` e um texto fixo por dependência |
 | `VERSOES_API_KEY` | ausente | Bearer **próprio** da leitura das versões dos fluxos (`GET /versoes-dos-fluxos`, #547), para o Visor. Diferente da `API_KEY` da Tykhe (a subida falha se forem iguais). **Sem ela as rotas não existem (404).** Contrato em `docs/versionamento-dos-fluxos.md` |
 | `MOCK_CLASSIFICACAO_FLOWID` | ausente | Com `APP_ENV=test`, o fluxo que a classificação simulada escolhe. Sem ela, o relato vai para `outros` |
 | `MOCK_CLASSIFICACAO_FLOWIDS` | ausente | Com `APP_ENV=test`, vários ids separados por vírgula: simula um relato ambíguo (desambiguação) |

@@ -4,7 +4,7 @@ Roda como último passo do `verificar-token-verde.yml`, só com a biblioteca pad
 `maria-email-nudecon` com o campo `aviso` (modelo neutro, sem a marca do NUDECON).
 
 Entrada (variáveis de ambiente): `AMBIENTE`, `STATUS_DO_JOB` (`success` ou `failure`), `URL_DA_EXECUCAO`,
-`EMAIL_AVISO_URL` e `EMAIL_AVISO_API_KEY`; `TESTE_AVISO=true` (com `ID_DA_EXECUCAO`) manda só um e-mail de teste,
+`EMAIL_AVISO_URL` e `EMAIL_AVISO_API_KEY`; `TESTE_AVISO=true` (com `ID_DA_EXECUCAO`) manda só um aviso de teste,
 sem renovar nada; e, no diretório atual, os arquivos que o passo de renovação deixa:
 `etapa.txt` (etapa em andamento) e `renovado.json` (só existe se o token foi renovado e gravado).
 
@@ -21,6 +21,8 @@ import urllib.request
 from datetime import date
 from pathlib import Path
 from typing import Any
+
+import avisos
 
 PRAZO_S = 20
 NOMES_DO_AMBIENTE = {"prod": "Produção (SP)", "release": "Release (SP)"}
@@ -72,7 +74,7 @@ def montar_aviso_de_teste(ambiente: str, id_da_execucao: str, url_da_execucao: s
         "aviso": {
             "assunto": f"Teste do aviso do token do Verde ({nome})",
             "titulo": "Teste do aviso do token do Verde",
-            "texto": "Este é um e-mail de teste do aviso de renovação. Nenhum token foi consultado nem renovado.",
+            "texto": "Este é um aviso de teste da renovação do token. Nenhum token foi consultado nem renovado.",
         },
     }
 
@@ -106,6 +108,21 @@ def enviar(url: str, chave: str, corpo: dict[str, Any], prazo: float = PRAZO_S) 
         return int(erro.code)
 
 
+def montar_mensagem_da_equipe(corpo: dict[str, Any], ambiente: str) -> dict[str, Any]:
+    """O mesmo aviso, no formato do tópico SNS da equipe (#577): o link da execução sai de `dados` e vira `link`."""
+    dados = {chave: str(valor) for chave, valor in corpo["dados"].items() if chave not in ("Ambiente", "Execução")}
+    return avisos.montar_mensagem(
+        origem="verificar-token-verde",
+        titulo=corpo["aviso"]["titulo"],
+        texto=corpo["aviso"]["texto"],
+        severidade="erro" if "-FALHA-" in corpo["protocolo"] else "info",
+        ambiente=str(corpo["dados"].get("Ambiente", ambiente)),
+        dados=dados,
+        link=str(corpo["dados"].get("Execução", "")),
+        protocolo=corpo["protocolo"],
+    )
+
+
 def main(env: dict[str, str] | None = None, pasta: Path | None = None) -> int:
     env = dict(os.environ) if env is None else env
     pasta = pasta or Path(".")
@@ -126,8 +143,19 @@ def main(env: dict[str, str] | None = None, pasta: Path | None = None) -> int:
     if corpo is None:
         print(f"[{ambiente}] token sem renovação e sem falha: nenhum aviso")
         return 0
+    falhou = False
+    topico = env.get("AVISOS_TOPIC_ARN", "")
+    if topico:
+        codigo = avisos.publicar(topico, montar_mensagem_da_equipe(corpo, ambiente), env.get("AVISOS_REGIAO", "sa-east-1"))
+        if codigo == 0:
+            print(f"[{ambiente}] aviso publicado no tópico da equipe ({corpo['protocolo']})")
+        else:
+            print(f"::warning::[{ambiente}] aviso não publicado no tópico da equipe (aws sns publish, código {codigo})")
+            falhou = True
     url, chave = env.get("EMAIL_AVISO_URL", ""), env.get("EMAIL_AVISO_API_KEY", "")
     if not url or not chave:
+        if topico:
+            return 1 if falhou else 0  # só o tópico da equipe (e-mail pelo SNS)
         print(f"::warning::[{ambiente}] secrets EMAIL_AVISO_URL/EMAIL_AVISO_API_KEY ausentes: aviso não enviado")
         return 1
     try:
@@ -139,7 +167,7 @@ def main(env: dict[str, str] | None = None, pasta: Path | None = None) -> int:
         print(f"::warning::[{ambiente}] aviso não enviado (HTTP {status})")
         return 1
     print(f"[{ambiente}] aviso enviado ({corpo['protocolo']})")
-    return 0
+    return 1 if falhou else 0
 
 
 if __name__ == "__main__":
