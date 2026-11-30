@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 PRAZO_S = 5
-COMANDOS = {"/status", "/hoje"}
+COMANDOS = {"/status", "/hoje", "/ontem"}
 _segredos: dict[str, dict[str, str]] = {}
 
 
@@ -119,12 +119,77 @@ def _responder(token: str, chat_id: str, texto: str) -> None:
         raise RuntimeError(f"Telegram inacessível ({type(erro).__name__})") from None
 
 
+def _enviar_foto(token: str, chat_id: str, png: bytes, legenda: str) -> None:
+    """`sendPhoto` com o PNG no corpo (multipart); o Telegram guarda a imagem, a Lambda não."""
+    limite = "----avisosbot" + os.urandom(8).hex()
+    partes = b"".join(
+        [
+            f'--{limite}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'.encode(),
+            f'--{limite}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n{legenda}\r\n'.encode(),
+            (
+                f'--{limite}\r\nContent-Disposition: form-data; name="photo"; filename="resumo.png"\r\nContent-Type: image/png\r\n\r\n'
+            ).encode(),
+            png,
+            f"\r\n--{limite}--\r\n".encode(),
+        ]
+    )
+    pedido = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/sendPhoto",
+        method="POST",
+        data=partes,
+        headers={"content-type": f"multipart/form-data; boundary={limite}"},
+    )
+    try:
+        with urllib.request.urlopen(pedido, timeout=PRAZO_S):
+            return
+    except urllib.error.HTTPError as erro:
+        raise RuntimeError(f"Telegram recusou a imagem (HTTP {erro.code})") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as erro:
+        raise RuntimeError(f"Telegram inacessível ({type(erro).__name__})") from None
+
+
+def montar_resumo_em_texto(dados: Any, dia: Any) -> str:
+    """O resumo sem imagem, para quando o Pillow não está na Lambda: as mesmas contagens do `/hoje`, com o título do dia fechado."""
+    corpo = montar_parcial(dados if isinstance(dados, dict) else None, datetime.now(UTC), dentro_do_status=True)
+    return corpo.replace("Parcial do dia (desde 00:00)", f"Resumo de {dia:%d/%m} (Brasília)", 1)
+
+
+def resumo_do_dia(base: str, chave: str, token: str, chat_id: str, agora: datetime) -> None:
+    """O resumo do dia anterior: consulta `/status/hoje?dia=` (ontem e anteontem) e manda o painel em imagem, com legenda."""
+    brasilia = agora.astimezone(timezone(timedelta(hours=-3))).date()
+    ontem, anteontem = brasilia - timedelta(days=1), brasilia - timedelta(days=2)
+    autorizacao = {"authorization": f"Bearer {chave}"}
+    codigo, dados = _abrir(f"{base}/status/hoje?dia={ontem.isoformat()}", autorizacao)
+    dados = dados if codigo == 200 and isinstance(dados, dict) else {"ok": False}
+    codigo, anterior = _abrir(f"{base}/status/hoje?dia={anteontem.isoformat()}", autorizacao)
+    anterior = anterior if codigo == 200 and isinstance(anterior, dict) and anterior.get("ok") is True else None
+    try:
+        import painel  # ao lado, no pacote da Lambda; o Pillow vem da layer e, sem ela, o resumo sai em texto
+
+        png = painel.desenhar(dados, ontem, anterior, agora)
+        legenda = painel.legenda(dados, ontem)
+    except Exception:
+        _responder(token, chat_id, montar_resumo_em_texto(dados, ontem) + "\n(não consegui montar a imagem)")
+        return
+    _enviar_foto(token, chat_id, png, legenda)
+
+
 def _cabecalho(evento: dict[str, Any], nome: str) -> str:
     return next((str(v) for k, v in (evento.get("headers") or {}).items() if k.lower() == nome), "")
 
 
 def lambda_handler(evento: dict[str, Any], _contexto: object = None, agora: datetime | None = None) -> dict[str, Any]:
     ok = {"statusCode": 200, "body": ""}
+    if evento.get("resumo_diario") is True:  # a agenda do EventBridge (#587), sem webhook nem cabeçalho
+        telegram, bot = _segredo("SEGREDO_TELEGRAM"), _segredo("SEGREDO_BOT")
+        resumo_do_dia(
+            os.environ["URL_PRODUCAO"].rstrip("/"),
+            bot["status_api_key"],
+            telegram["token"],
+            str(telegram["chat_id"]),
+            agora or datetime.now(UTC),
+        )
+        return ok
     bot = _segredo("SEGREDO_BOT")
     if not hmac.compare_digest(_cabecalho(evento, "x-telegram-bot-api-secret-token"), bot["webhook_secret"]):
         return ok
@@ -139,6 +204,9 @@ def lambda_handler(evento: dict[str, Any], _contexto: object = None, agora: date
     if not comando:
         return ok
     base = os.environ["URL_PRODUCAO"].rstrip("/")
+    if comando == "/ontem":
+        resumo_do_dia(base, bot["status_api_key"], telegram["token"], str(telegram["chat_id"]), agora or datetime.now(UTC))
+        return ok
     if comando == "/hoje":
         codigo, parcial = _abrir(f"{base}/status/hoje", {"authorization": f"Bearer {bot['status_api_key']}"})
         texto = montar_parcial(parcial if codigo == 200 else None, agora or datetime.now(UTC))

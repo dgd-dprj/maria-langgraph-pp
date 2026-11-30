@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import AsyncIterator, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import httpx
@@ -299,3 +299,25 @@ async def test_rota_hoje_exige_a_chave_e_nao_vaza_a_excecao(cliente_status: http
     assert res.status_code == 200
     assert res.json()["ok"] is False and res.json()["detalhe"] == "falha ao consultar"
     assert "senha-ficticia" not in res.text
+
+
+async def test_rota_hoje_aceita_o_dia_e_recusa_dia_ruim(cliente_status: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    chamados: list[date | None] = []
+
+    async def consultar(dia: date | None = None) -> dict[str, object]:
+        chamados.append(dia)
+        return {"ok": True, "total": 0}
+
+    monkeypatch.setattr(status, "_consultar_hoje", consultar)
+    cab = bearer(CHAVE_DO_STATUS)
+    res = await cliente_status.get("/status/hoje", params={"dia": "2026-11-29"}, headers=cab)
+    assert res.status_code == 200 and res.json()["dia"] == "2026-11-29"
+    assert chamados == [date(2026, 11, 29)]
+    assert (await cliente_status.get("/status/hoje", params={"dia": "ontem"}, headers=cab)).status_code == 400
+    assert (await cliente_status.get("/status/hoje", params={"dia": "2999-01-01"}, headers=cab)).status_code == 400
+    assert len(chamados) == 1
+
+
+def test_janela_do_dia_e_de_brasilia() -> None:
+    inicio, fim = status.janela_do_dia(date(2026, 11, 29))
+    assert inicio.isoformat() == "2026-11-29T00:00:00-03:00" and fim.isoformat() == "2026-11-30T00:00:00-03:00"
