@@ -45,6 +45,7 @@ from maria.orquestrador.graph import (
 from maria.shared import _js
 from maria.shared._js import AUSENTE, numero_js
 from maria.shared.atendimentos_db import ConclusaoAtendimento, obter_atendimentos_store
+from maria.shared.avisos_equipe import avisar_handoff_por_erro
 from maria.shared.pendentes_db import obter_pendentes_store
 from maria.shared.respostas import normalizar_resposta, resposta_eh_nao, resposta_eh_sim
 from maria.shared.trava import trava
@@ -277,6 +278,8 @@ async def _registrar_rodada(fluxo_id: str, chat_id: str, interrupt: Any, resulta
         statusFinal=status_final,
         **(campos_de_log_do_fim(resultado) if fluxo_id == ID_PESSOA_PRESA else {}),
     )
+    if status_final == "handoff_humano":
+        avisar_handoff_por_erro(fluxo_id, resultado.get("motivoHandoff"))  # #579: só motivo de erro, só produção
     if _js.verdadeiro(status_final):
         conclusao: dict[str, Any] = {"statusFinal": status_final}
         for chave, valor in (
