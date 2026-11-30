@@ -42,6 +42,15 @@ Foi o incidente de 2026-10-22 e 23 (#308): a renovação rodou, o redeploy travo
 
 Esse workflow é o único "dono" da renovação — a aplicação nunca se auto-renova em runtime. Motivo: o serviço roda com múltiplas tasks ECS lendo o MESMO token; se 2 tasks tentassem renovar ao mesmo tempo, a primeira invalidaria o token na hora (regra da própria Verde) e a segunda colidiria. Um único processo agendado como dono evita essa corrida — as tasks só LEEM o token (no boot), nunca escrevem.
 
+## Avisos da equipe no Telegram — issue #577
+
+O último passo do `verificar-token-verde.yml` publica o aviso (renovação ou falha) num tópico SNS de SP (`maria-langgraph-pp-avisos-sp`), pela função única `scripts/avisos.py`. O tópico entrega ao grupo da equipe no Telegram (Lambda `maria-langgraph-pp-avisos-telegram-sp`, código em `infra/terraform-sp/lambdas/avisos_telegram/`) e aos e-mails em `var.avisos_emails`. O ARN do tópico vai na variável do repositório `AVISOS_TOPIC_ARN`; vazia, o passo só manda o e-mail da #571.
+
+- Token do bot e `chat_id` ficam no segredo `maria-langgraph-pp-avisos/telegram` (JSON com `token` e `chat_id`), gravado com `aws secretsmanager put-secret-value`; nunca no código, no Terraform nem no GitHub.
+- A mensagem leva só ambiente, resultado, expiração, etapa e link da execução; nunca token, client id nem corpo do Verde.
+- Para avisar de outro problema, chame `avisos.publicar(...)`; para um destino novo, assine o tópico.
+- Teste do canal: `workflow_dispatch` com `testar_aviso`.
+
 ## Erros: distinguir "não encontrado" de "token/infra quebrado" — issue #112
 
 Toda chamada passa por `logHttpNaoOk()` quando o HTTP não é 2xx:

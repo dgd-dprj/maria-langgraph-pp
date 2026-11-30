@@ -67,3 +67,9 @@ variable "alerta_custo_ecr_limite_usd" {
   type        = number
   default     = 20
 }
+
+variable "avisos_emails" {
+  type        = list(string)
+  default     = []
+  description = "E-mails que assinam o tópico de avisos da equipe (#577). Vazio: só o Telegram recebe."
+}
