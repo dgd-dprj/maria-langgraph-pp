@@ -47,6 +47,7 @@ async def _consultar_banco() -> dict[str, Any]:
     pool = criar_pool(url)
     try:
         async with asyncio.timeout(PRAZO_BANCO_S):
+            await pool.open()  # o criar_pool devolve o pool fechado
             async with pool.connection() as conexao:
                 await conexao.execute("SELECT 1")
         return {"ok": True, "detalhe": "respondeu"}

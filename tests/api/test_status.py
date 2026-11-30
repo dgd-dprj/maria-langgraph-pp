@@ -142,3 +142,39 @@ async def test_banco_fora_nao_vaza_a_excecao(monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setattr(status, "criar_pool", lambda url: PoolQuebrado())
     assert await status._consultar_banco() == {"ok": False, "detalhe": "falha ao consultar"}
+
+
+async def test_banco_abre_o_pool_antes_de_consultar(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O `criar_pool` devolve o pool fechado (`open=False`); sem `open()` toda consulta falha (visto em produção em 30/11)."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://usuario:senha-ficticia@host.invalid/db")
+    eventos: list[str] = []
+
+    class Conexao:
+        async def execute(self, _sql: str) -> None:
+            eventos.append("select")
+
+    class Contexto:
+        async def __aenter__(self) -> Conexao:
+            return Conexao()
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+    class PoolFechadoAteAbrir:
+        aberto = False
+
+        async def open(self) -> None:
+            self.aberto = True
+            eventos.append("open")
+
+        def connection(self) -> Contexto:
+            if not self.aberto:
+                raise RuntimeError("pool fechado")
+            return Contexto()
+
+        async def close(self) -> None:
+            eventos.append("close")
+
+    monkeypatch.setattr(status, "criar_pool", lambda url: PoolFechadoAteAbrir())
+    assert await status._consultar_banco() == {"ok": True, "detalhe": "respondeu"}
+    assert eventos == ["open", "select", "close"]
