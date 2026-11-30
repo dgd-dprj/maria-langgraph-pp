@@ -2,7 +2,7 @@
 
 import importlib.util
 import io
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +10,6 @@ import pytest
 from PIL import Image
 
 RAIZ = Path(__file__).resolve().parents[1]
-DIA = date(2026, 11, 29)
 DADOS = {
     "ok": True,
     "total": 142,
@@ -40,37 +39,25 @@ def _abrir(png: bytes) -> Image.Image:
 
 
 def test_o_painel_sai_em_png_na_largura_do_telegram(painel: Any) -> None:
-    imagem = _abrir(painel.desenhar(DADOS, DIA, {"total": 150}, datetime(2026, 11, 30, 8, 0)))
-    assert imagem.format == "PNG" and imagem.width == 1080 and 900 < imagem.height < 1500
+    imagem = _abrir(
+        painel.desenhar(DADOS, "Resumo de 29 de nov de 2026", "Dia fechado", {"total": 150}, "anteontem", datetime(2026, 11, 30, 8, 0))
+    )
+    assert imagem.format == "PNG" and imagem.width == 1080 and 900 < imagem.height < 1600
 
 
 def test_a_altura_acompanha_o_conteudo(painel: Any) -> None:
-    vazio = {
-        **DADOS,
-        "total": 0,
-        "porFluxo": {},
-        "porSituacao": {},
-        "porDestino": {},
-        "handoffPorMotivo": {},
-        "errosDoSistema": {"total": 0, "porMotivo": {}},
-    }
-    assert _abrir(painel.desenhar(vazio, DIA)).height < _abrir(painel.desenhar(DADOS, DIA)).height
+    zerados: dict[str, Any] = {"porFluxo": {}, "porSituacao": {}, "porDestino": {}, "handoffPorMotivo": {}}
+    vazio = {**DADOS, **zerados, "total": 0, "errosDoSistema": {"total": 0, "porMotivo": {}}}
+    assert _abrir(painel.desenhar(vazio, "T", "S")).height < _abrir(painel.desenhar(DADOS, "T", "S")).height
 
 
 def test_banco_fora_desenha_o_aviso_e_nao_levanta(painel: Any) -> None:
-    imagem = _abrir(painel.desenhar({"ok": False}, DIA))
-    assert imagem.height < 400
-    assert "Não consegui" in painel.legenda({"ok": False}, DIA)
+    assert _abrir(painel.desenhar({"ok": False}, "T", "S")).height < 400
 
 
-def test_legenda_so_tem_contagens(painel: Any) -> None:
-    legenda = painel.legenda(DADOS, DIA)
-    assert legenda == "Resumo de 29/11 (Brasília)\n\n142 atendimentos · 41 foram ao humano · 19 por erro do sistema"
-
-
-def test_variacao_contra_anteontem(painel: Any) -> None:
+def test_variacao_contra_o_periodo_anterior(painel: Any) -> None:
     assert painel._variacao(142, 150) == "−8 vs. anteontem"
-    assert painel._variacao(150, 142) == "+8 vs. anteontem"
+    assert painel._variacao(1500, 1200, "mês anterior") == "+300 vs. mês anterior"
     assert painel._variacao(5, 5) == "igual a anteontem"
     assert painel._variacao(5, None) == ""
 

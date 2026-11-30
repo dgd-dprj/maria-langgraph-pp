@@ -303,9 +303,11 @@ async def test_rota_hoje_exige_a_chave_e_nao_vaza_a_excecao(cliente_status: http
 
 async def test_rota_hoje_aceita_o_dia_e_recusa_dia_ruim(cliente_status: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
     chamados: list[date | None] = []
+    meses: list[tuple[int, int] | None] = []
 
-    async def consultar(dia: date | None = None) -> dict[str, object]:
+    async def consultar(dia: date | None = None, mes: tuple[int, int] | None = None) -> dict[str, object]:
         chamados.append(dia)
+        meses.append(mes)
         return {"ok": True, "total": 0}
 
     monkeypatch.setattr(status, "_consultar_hoje", consultar)
@@ -321,3 +323,26 @@ async def test_rota_hoje_aceita_o_dia_e_recusa_dia_ruim(cliente_status: httpx.As
 def test_janela_do_dia_e_de_brasilia() -> None:
     inicio, fim = status.janela_do_dia(date(2026, 11, 29))
     assert inicio.isoformat() == "2026-11-29T00:00:00-03:00" and fim.isoformat() == "2026-11-30T00:00:00-03:00"
+
+
+async def test_rota_hoje_aceita_o_mes_e_recusa_mes_ruim(cliente_status: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    pedidos: list[tuple[int, int] | None] = []
+
+    async def consultar(dia: date | None = None, mes: tuple[int, int] | None = None) -> dict[str, object]:
+        pedidos.append(mes)
+        return {"ok": True, "total": 0}
+
+    monkeypatch.setattr(status, "_consultar_hoje", consultar)
+    cab = bearer(CHAVE_DO_STATUS)
+    res = await cliente_status.get("/status/hoje", params={"mes": "2026-10"}, headers=cab)
+    assert res.status_code == 200 and res.json()["mes"] == "2026-10" and pedidos == [(2026, 10)]
+    for ruim in ("2026-13", "outubro", "2026-1", "2999-01"):
+        assert (await cliente_status.get("/status/hoje", params={"mes": ruim}, headers=cab)).status_code == 400
+    assert (await cliente_status.get("/status/hoje", params={"mes": "2026-10", "dia": "2026-10-01"}, headers=cab)).status_code == 400
+    assert len(pedidos) == 1
+
+
+def test_janela_do_mes_e_de_brasilia() -> None:
+    inicio, fim = status.janela_do_mes(2026, 11)
+    assert inicio.isoformat() == "2026-11-01T00:00:00-03:00" and fim.isoformat() == "2026-12-01T00:00:00-03:00"
+    assert status.janela_do_mes(2026, 12)[1].isoformat() == "2027-01-01T00:00:00-03:00"

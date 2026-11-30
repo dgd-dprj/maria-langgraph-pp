@@ -219,11 +219,18 @@ def janela_do_dia(dia: date | None = None) -> tuple[datetime, datetime]:
     return inicio, datetime.combine(dia + timedelta(days=1), hora_do_dia.min, tzinfo=fuso)
 
 
-async def _consultar_hoje(dia: date | None = None) -> dict[str, Any]:
+def janela_do_mes(ano: int, mes: int) -> tuple[datetime, datetime]:
+    """Início e fim (exclusivo) do mês de Brasília."""
+    fuso = ZoneInfo(FUSO_DO_DIA)
+    proximo = date(ano + (mes == 12), mes % 12 + 1, 1)
+    return datetime.combine(date(ano, mes, 1), hora_do_dia.min, tzinfo=fuso), datetime.combine(proximo, hora_do_dia.min, tzinfo=fuso)
+
+
+async def _consultar_hoje(dia: date | None = None, mes: tuple[int, int] | None = None) -> dict[str, Any]:
     url = os.environ.get("DATABASE_URL")
     if not url:
         return {"ok": False, "detalhe": "banco não configurado"}
-    janela = janela_do_dia(dia)
+    janela = janela_do_mes(*mes) if mes else janela_do_dia(dia)
     pool = criar_pool(url)
     try:
         async with asyncio.timeout(PRAZO_HOJE_S):
@@ -246,24 +253,39 @@ async def _consultar_hoje(dia: date | None = None) -> dict[str, Any]:
             await pool.close()
 
 
+def _ler_mes(texto: str) -> tuple[int, int] | None:
+    try:
+        ano, mes = (int(parte) for parte in texto.split("-"))
+        date(ano, mes, 1)
+    except ValueError:
+        return None
+    return (ano, mes) if len(texto) == 7 else None
+
+
 async def _hoje(ctx: Contexto) -> Resposta:
-    """Sem parâmetro, o dia de hoje; com `?dia=AAAA-MM-DD`, aquele dia fechado (o resumo diário, #587). Dia futuro ou mal escrito: 400."""
+    """Sem parâmetro, o dia de hoje; `?dia=AAAA-MM-DD` ou `?mes=AAAA-MM` devolvem aquele período fechado (resumos diário e mensal,
+    #587). Período futuro, mal escrito, ou `dia` junto com `mes`: 400."""
+    agora = datetime.now(ZoneInfo(FUSO_DO_DIA))
+    if "dia" in ctx.consulta and "mes" in ctx.consulta:
+        return Resposta(400, {"erro": "use dia ou mes, não os dois"})
+    if "mes" in ctx.consulta:
+        mes = _ler_mes(str(ctx.consulta["mes"]))
+        if mes is None:
+            return Resposta(400, {"erro": "mes deve ser AAAA-MM"})
+        if mes > (agora.year, agora.month):
+            return Resposta(400, {"erro": "mes no futuro"})
+        return Resposta(
+            200, {"lidoEm": datetime.now(UTC).isoformat(), "mes": f"{mes[0]:04d}-{mes[1]:02d}", **await _consultar_hoje(mes=mes)}
+        )
     dia = None
     if "dia" in ctx.consulta:
         try:
             dia = date.fromisoformat(str(ctx.consulta["dia"]))
         except ValueError:
             return Resposta(400, {"erro": "dia deve ser AAAA-MM-DD"})
-        if dia > datetime.now(ZoneInfo(FUSO_DO_DIA)).date():
+        if dia > agora.date():
             return Resposta(400, {"erro": "dia no futuro"})
-    return Resposta(
-        200,
-        {
-            "lidoEm": datetime.now(UTC).isoformat(),
-            "dia": (dia or datetime.now(ZoneInfo(FUSO_DO_DIA)).date()).isoformat(),
-            **await _consultar_hoje(dia),
-        },
-    )
+    return Resposta(200, {"lidoEm": datetime.now(UTC).isoformat(), "dia": (dia or agora.date()).isoformat(), **await _consultar_hoje(dia)})
 
 
 async def _dependencias(_ctx: Contexto) -> Resposta:
