@@ -50,6 +50,7 @@ O último passo do `verificar-token-verde.yml` publica o aviso (renovação ou f
 - A mensagem leva só ambiente, resultado, expiração, etapa e link da execução; nunca token, client id nem corpo do Verde.
 - Para avisar de outro problema, chame `avisos.publicar(...)`; para um destino novo, assine o tópico.
 - **A Maria também avisa (#579, só produção):** `src/maria/shared/avisos_equipe.py` publica no mesmo tópico quando o Verde falha de vez (401, 403, 5xx ou sem resposta nas 3 tentativas) e quando um atendimento termina no humano por `erro_interno`, `falha_cadastro`, `falha_encaminhamento` ou `falha_envio_email`. No máximo 1 aviso a cada 30 min por tipo (o seguinte conta as ocorrências) e um aviso "Verde voltou ao normal". Só com `AVISOS_TOPIC_ARN` e `MARIA_AMBIENTE=producao`; o release não avisa. Nunca leva `chatId` nem dado do assistido.
+- **Aviso de deploy (#582):** o último job (`avisar`) de `deploy-prod.yml` e `deploy-release.yml` roda com `if: always()` e `continue-on-error: true` e publica "Deploy da produção/release concluído" (commit, tag `sha-<commit>`, PR de origem e link) ou "falhou"/"cancelado" (com o nome do passo que falhou, lido da API de Actions). `scripts/avisar_deploy.py` só monta e publica: nada de segredo. Sem a variável `AVISOS_TOPIC_ARN`, não avisa. A mensagem de rollback ("Produção voltou para <tag>", com `TAG_DO_ROLLBACK`) já existe, mas o disparo manual do rollback continua fora desta issue.
 - Teste do canal: `workflow_dispatch` com `testar_aviso`.
 
 ## Erros: distinguir "não encontrado" de "token/infra quebrado" — issue #112
