@@ -94,15 +94,20 @@ resource "aws_lambda_permission" "avisos_bot_invoke" {
   principal     = "*"
 }
 
-# Resumo diário em imagem (#587). Desligado por padrão: com `-var avisos_resumo_diario=true` nasce a layer do Pillow e as agendas (diária às 9h e mensal, no dia 1º, às 10h, de Brasília). A layer vem de `scripts/construir_layer_pillow.sh` (wheel manylinux do Python 3.12), que gera o zip em .build/ (fora do git).
+# Resumo diário em imagem (#587). Ligado por padrão (é o que está aplicado em SP): layer do Pillow e as agendas (diária às 9h e mensal, no dia 1º, às 10h, de Brasília). A layer vem de `scripts/construir_layer_pillow.sh` (wheel manylinux do Python 3.12), que gera o zip em .build/ (fora do git).
+# O plan agendado do GitHub (#584) não tem o zip: `try` evita o erro e `ignore_changes` impede o falso drift. Para publicar uma versão nova da layer, rode o script e `terraform apply -replace=aws_lambda_layer_version.pillow[0]`, com OK escrito.
 # Sem a layer a Lambda segue respondendo, mas o resumo sai só em texto.
 resource "aws_lambda_layer_version" "pillow" {
   count               = var.avisos_resumo_diario ? 1 : 0
   layer_name          = "${var.project}-pillow"
   filename            = "${path.module}/.build/pillow-layer.zip"
-  source_code_hash    = filebase64sha256("${path.module}/.build/pillow-layer.zip")
+  source_code_hash    = try(filebase64sha256("${path.module}/.build/pillow-layer.zip"), null)
   compatible_runtimes = ["python3.12"]
   description         = "Pillow para o painel do resumo diário (#587)."
+
+  lifecycle {
+    ignore_changes = [filename, source_code_hash]
+  }
 }
 
 resource "aws_cloudwatch_event_rule" "resumo_diario" {
