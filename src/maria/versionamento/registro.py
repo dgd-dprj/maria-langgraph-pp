@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from maria.shared.avisos_equipe import avisar_versao_de_fluxo
 from maria.shared.logger import logger
 from maria.shared.pool import PoolAsync, criar_pool
 from maria.versionamento.alteracoes import comparar_compartilhado, comparar_fluxo, contagem
@@ -109,7 +110,7 @@ async def _inserir(
     alteracoes: list[dict[str, Any]],
     autoria: dict[str, Any],
     compartilhado_mudou: bool,
-) -> None:
+) -> dict[str, Any]:
     automatico = contagem(alteracoes)
     resumo_pr = autoria["resumo_pr"]
     resumo = f"{resumo_pr} ({automatico})" if resumo_pr else automatico
@@ -141,9 +142,20 @@ async def _inserir(
             json.dumps(autoria["prs"], ensure_ascii=False),
         ),
     )
+    return {
+        "fluxo": fluxo,
+        "nome": nome,
+        "resumo": resumo,
+        "solicitante": autoria["solicitante"],
+        "pr_numero": autoria["pr_numero"],
+        "commit_sha": (autoria["commit_sha"] or "")[:7],
+        "novo": anterior is None,
+    }
 
 
-async def _registrar(pool: PoolAsync, ambiente: str, manifesto: Manifesto, meta: dict[str, Any]) -> list[str]:
+async def _registrar(
+    pool: PoolAsync, ambiente: str, manifesto: Manifesto, meta: dict[str, Any], detalhes: list[dict[str, Any]] | None = None
+) -> list[str]:
     registrados: list[str] = []
     prs: list[dict[str, Any]] = [pr for pr in meta.get("prs", []) if isinstance(pr, dict) and "numero" in pr]
     async with pool.connection() as conexao:
@@ -173,7 +185,7 @@ async def _registrar(pool: PoolAsync, ambiente: str, manifesto: Manifesto, meta:
                 ultima = await _ultima(conexao, id_, ambiente)
                 if ultima is not None and ultima["hash"] == entrada["hash"]:
                     continue
-                await _inserir(
+                versao = await _inserir(
                     conexao,
                     fluxo=id_,
                     nome=entrada["nome"],
@@ -186,9 +198,21 @@ async def _registrar(pool: PoolAsync, ambiente: str, manifesto: Manifesto, meta:
                     compartilhado_mudou=compartilhado_mudou,
                 )
                 registrados.append(id_)
+                if detalhes is not None:
+                    detalhes.append(versao)
         finally:
             await conexao.execute("SELECT pg_advisory_unlock(%s)", (CHAVE_DA_TRAVA,))
     return registrados
+
+
+def _avisar_versoes(detalhes: list[dict[str, Any]]) -> None:
+    """#586: avisa a equipe das versões novas. A primeira gravação de um ambiente (todas sem versão anterior) é só a linha de base."""
+    try:
+        if detalhes and not all(d["novo"] for d in detalhes):
+            for versao in detalhes:
+                avisar_versao_de_fluxo(versao)
+    except Exception as erro:
+        logger.error("[versionamento] falha ao avisar a versão nova (o registro já foi gravado)", err=erro)
 
 
 async def registrar_versoes(url: str, ambiente: str, manifesto: Manifesto, meta: dict[str, Any]) -> list[str]:
@@ -196,7 +220,9 @@ async def registrar_versoes(url: str, ambiente: str, manifesto: Manifesto, meta:
     pool = criar_pool(url)
     try:
         await pool.open()
-        registrados = await _registrar(pool, ambiente, manifesto, meta)
+        detalhes: list[dict[str, Any]] = []
+        registrados = await _registrar(pool, ambiente, manifesto, meta, detalhes)
+        _avisar_versoes(detalhes)
         for fluxo in registrados:
             logger.info("[versionamento] versão de fluxo registrada", evento="fluxo_versao_registrada", fluxoId=fluxo, ambiente=ambiente)
         return registrados
