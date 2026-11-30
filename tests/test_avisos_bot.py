@@ -115,6 +115,7 @@ PARCIAL = {
     "handoffPorMotivo": {"sem_orgao_disponivel": 3, "falha_infra_verde": 2},
     "errosDoSistema": {"total": 2, "porMotivo": {"falha_infra_verde": 2}},
     "tokens": 123456,
+    "voltaramParaTykhe": {"total": 5, "porTipoCaso": {"outros": 3, "saude": 2}},
 }
 
 
@@ -139,6 +140,7 @@ def test_hoje_responde_com_a_parcial_do_dia(bot: Any, texto: str) -> None:
     assert "Por assunto: Pessoa presa 20 · Violência doméstica 10 · Plano de saúde 6 · Outros 2" in resposta
     assert "Atendimento humano, por motivo: sem orgao disponivel 3 · falha infra verde 2" in resposta
     assert "Erros do sistema: 2 (falha infra verde 2)" in resposta
+    assert "Voltaram para a Tykhe: 5 (outros 3 · saude 2)" in resposta
     assert "Tokens gastos: 123.456" in resposta
     assert TOKEN_DO_BOT not in resposta and CHAVE_DO_STATUS not in resposta
 

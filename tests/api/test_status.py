@@ -270,7 +270,8 @@ def test_resumo_do_dia_so_leva_contagens_e_separa_os_erros() -> None:
             "tokens": 0,
         },
     ]
-    assert status.resumir_hoje(linhas) == {
+    redirecionados = [{"tipo_caso": "outros", "total": 4}, {"tipo_caso": "saude", "total": 1}]
+    assert status.resumir_hoje(linhas, redirecionados) == {
         "total": 7,
         "porFluxo": {"Pessoa presa": 3, "Violência doméstica": 3, "Outros": 1},
         "porSituacao": {"concluido": 2, "handoff_humano": 2, "em_andamento": 3},
@@ -278,6 +279,7 @@ def test_resumo_do_dia_so_leva_contagens_e_separa_os_erros() -> None:
         "handoffPorMotivo": {"falha_envio_email": 1, "rg_nao_encontrado": 1},
         "errosDoSistema": {"total": 1, "porMotivo": {"falha_envio_email": 1}},
         "tokens": 15,
+        "voltaramParaTykhe": {"total": 5, "porTipoCaso": {"outros": 4, "saude": 1}},
     }
 
 

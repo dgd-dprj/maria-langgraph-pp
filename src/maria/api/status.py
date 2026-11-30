@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
+import psycopg
 
 from maria.api.pipeline import Contexto, Resposta, Rota
 from maria.fluxos import ID_PESSOA_PRESA, ID_PROBLEMAS_PLANO_SAUDE, ID_VIOLENCIA_DOMESTICA
@@ -37,6 +38,12 @@ FLUXOS = {ID_PESSOA_PRESA: "Pessoa presa", ID_VIOLENCIA_DOMESTICA: "Violência d
 # Erros do sistema no resumo do dia: os do aviso por handoff (#579) mais o Verde fora (que o aviso trata à parte).
 MOTIVOS_DE_ERRO_DO_DIA = MOTIVOS_DE_ERRO | {"falha_infra_verde"}
 FUSO_DO_DIA = "America/Sao_Paulo"
+# #595: os que voltaram para a Tykhe (`redirecionado` + `tipoCaso`) não criam atendimento; a tabela guarda só data e tipoCaso.
+SQL_REDIRECIONADOS_HOJE = """
+SELECT tipo_caso, count(*) AS total FROM redirecionamentos_tykhe
+WHERE criado_em >= (date_trunc('day', now() AT TIME ZONE %s) AT TIME ZONE %s)
+GROUP BY 1
+"""
 # Só agregados: `chat_id` nunca é lido. O dia é o de Brasília (00:00 até agora), sobre os atendimentos criados nele.
 SQL_HOJE = """
 SELECT flow_id::text AS fluxo, status_final, destino, motivo_handoff, count(*) AS total,
@@ -168,7 +175,7 @@ def _somar(destino: dict[str, int], chave: str, valor: int) -> None:
     destino[chave] = destino.get(chave, 0) + valor
 
 
-def resumir_hoje(linhas: list[dict[str, Any]]) -> dict[str, Any]:
+def resumir_hoje(linhas: list[dict[str, Any]], redirecionados: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Junta as linhas agregadas do banco no corpo de `GET /status/hoje`. Só nomes de categoria e números."""
     por_fluxo: dict[str, int] = {}
     por_situacao: dict[str, int] = {}
@@ -189,6 +196,7 @@ def resumir_hoje(linhas: list[dict[str, Any]]) -> dict[str, Any]:
             _somar(handoff_por_motivo, str(motivo), n)
             if motivo in MOTIVOS_DE_ERRO_DO_DIA:
                 _somar(erros_por_motivo, str(motivo), n)
+    por_tipo_caso = {str(r["tipo_caso"]): int(r["total"]) for r in redirecionados or []}
     return {
         "total": total,
         "porFluxo": por_fluxo,
@@ -197,6 +205,7 @@ def resumir_hoje(linhas: list[dict[str, Any]]) -> dict[str, Any]:
         "handoffPorMotivo": handoff_por_motivo,
         "errosDoSistema": {"total": sum(erros_por_motivo.values()), "porMotivo": erros_por_motivo},
         "tokens": tokens,
+        "voltaramParaTykhe": {"total": sum(por_tipo_caso.values()), "porTipoCaso": por_tipo_caso},
     }
 
 
@@ -211,7 +220,12 @@ async def _consultar_hoje() -> dict[str, Any]:
             async with pool.connection() as conexao:
                 cursor = await conexao.execute(SQL_HOJE, (FUSO_DO_DIA,) * 2)
                 linhas = await cursor.fetchall()
-        return {"ok": True, **resumir_hoje(linhas)}
+                try:
+                    cursor = await conexao.execute(SQL_REDIRECIONADOS_HOJE, (FUSO_DO_DIA,) * 2)
+                    redirecionados = await cursor.fetchall()
+                except psycopg.errors.UndefinedTable:
+                    redirecionados = []  # ainda nenhum redirecionamento registrado desde o deploy: a tabela nasce no primeiro
+        return {"ok": True, **resumir_hoje(linhas, redirecionados)}
     except TimeoutError:
         return {"ok": False, "detalhe": "sem resposta em 5 s"}
     except Exception:

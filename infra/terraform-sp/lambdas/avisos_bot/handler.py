@@ -87,6 +87,7 @@ def montar_parcial(dados: Any, agora: datetime, dentro_do_status: bool = False) 
     if dados["total"] == 0:
         return f"{titulo}\n\nNenhum atendimento ainda hoje."
     erros = dados.get("errosDoSistema") if isinstance(dados.get("errosDoSistema"), dict) else {}
+    tykhe = dados.get("voltaramParaTykhe") if isinstance(dados.get("voltaramParaTykhe"), dict) else {}
     linhas = [
         titulo,
         "",
@@ -96,6 +97,7 @@ def montar_parcial(dados: Any, agora: datetime, dentro_do_status: bool = False) 
         f"Para onde foram: {_lista(dados.get('porDestino'))}",
         f"Atendimento humano, por motivo: {_lista(dados.get('handoffPorMotivo'))}",
         f"Erros do sistema: {erros.get('total', 0)} ({_lista(erros.get('porMotivo'))})",
+        f"Voltaram para a Tykhe: {tykhe.get('total', 0)} ({_lista(tykhe.get('porTipoCaso'))})",
         f"Tokens gastos: {dados.get('tokens', 0):,}".replace(",", "."),
     ]
     return "\n".join(linhas)

@@ -7,6 +7,7 @@ from psycopg.rows import TupleRow
 from maria.api import status
 from maria.fluxos import ID_PESSOA_PRESA, ID_VIOLENCIA_DOMESTICA
 from maria.shared.atendimentos_db import obter_atendimentos_store
+from maria.shared.redirecionamentos_db import registrar_redirecionamento
 
 pytestmark = pytest.mark.usefixtures("stores_limpas")
 
@@ -31,6 +32,14 @@ async def test_parcial_do_dia_conta_so_hoje_em_brasilia(banco_de_negocio: psycop
     meia_noite = "date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'"
     await banco_de_negocio.execute(f"UPDATE atendimentos SET criado_em = {meia_noite} - interval '1 minute' WHERE chat_id = 'ontem'")
     resultado = await status._consultar_hoje()
+    assert resultado["voltaramParaTykhe"] == {"total": 0, "porTipoCaso": {}}  # a tabela nem existe ainda: vazio, sem erro
+    for tipo in ("outros", "outros", "saude"):
+        await registrar_redirecionamento(tipo)
+    await banco_de_negocio.execute(
+        f"INSERT INTO redirecionamentos_tykhe (criado_em, tipo_caso) VALUES ({meia_noite} - interval '1 minute', 'outros')"
+    )
+    resultado = await status._consultar_hoje()
+    assert resultado["voltaramParaTykhe"] == {"total": 3, "porTipoCaso": {"outros": 2, "saude": 1}}
     assert resultado["ok"] is True
     assert resultado["total"] == 4
     assert resultado["porFluxo"] == {"Pessoa presa": 3, "Violência doméstica": 1}
