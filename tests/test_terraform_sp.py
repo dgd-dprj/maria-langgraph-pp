@@ -68,3 +68,12 @@ def test_a_layer_do_pillow_nao_quebra_nem_acusa_drift_no_plan_do_ci_sem_o_zip() 
     layer = layer[: layer.index("\n}\n")]
     assert "try(filebase64sha256(" in layer and "ignore_changes = [filename, source_code_hash]" in layer
     assert re.search(r'variable "avisos_resumo_diario".*?default\s*=\s*true', _texto("variables.tf"), re.S)
+
+
+def test_o_papel_do_ci_le_os_segredos_do_email_para_o_plan_agendado() -> None:
+    """#584: sem isso o plan falha ao atualizar `aws_secretsmanager_secret_version` do e-mail do NUDECON."""
+    oidc = _texto("github-oidc.tf")
+    bloco = oidc[oidc.index('sid       = "LerSegredosDoEmailNudeconNoPlan"') :]
+    bloco = bloco[: bloco.index("}")]
+    assert 'actions   = ["secretsmanager:GetSecretValue"]' in bloco
+    assert "aws_secretsmanager_secret.email_nudecon.arn" in bloco and "aws_secretsmanager_secret.email_nudecon_prod.arn" in bloco
