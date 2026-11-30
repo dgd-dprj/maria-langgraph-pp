@@ -187,6 +187,10 @@ Cada comando tem um papel: `/status` é só a **saúde da infra** (Produção, B
 
 `GET /status/hoje` devolve a parcial de hoje; com `?dia=AAAA-MM-DD` ou `?mes=AAAA-MM`, o período fechado de Brasília (parâmetro mal escrito, no futuro, ou `dia` junto com `mes`: 400). A Lambda do bot desenha o PNG com Pillow (`painel.py`, sem Bedrock: os números são os do banco) e envia por `sendPhoto`. Sem o Pillow na Lambda, tudo sai em texto. A layer do Pillow e as agendas ficam desligadas por padrão (`avisos_resumo_diario = false`): `scripts/construir_layer_pillow.sh` gera o zip (cerca de 8 MB) e o apply é só com `-target` e OK escrito. Só contagens: nenhum dado de assistido entra na imagem.
 
+### Aviso de drift do Terraform de SP (issue #584)
+
+O `terraform-drift.yml` agora roda o `plan` (só leitura, `-lock=false`, nunca aplica) da Virgínia e de SP, por push e todo dia às 8h de Brasília. No SP, `scripts/avisar_drift.py` publica no tópico de avisos: **Drift no Terraform de SP** quando o plan tem diferença (contagem por ação e endereço dos recursos, sem chave nem valor) e **o plan falhou** quando ele não termina; plan limpo não avisa. A Virgínia (legado) segue só falhando o check. O papel OIDC precisa ler os recursos de SP; se faltar permissão, o aviso diário será o "plan falhou".
+
 ## RDS Proxy tem allowlist própria — achado configurando o Grafana (issue #83)
 
 Não é sobre a API do Verde em si, mas relevante pra quem for configurar outro acesso ao mesmo Postgres: o **RDS Proxy** que fica na frente do banco (compartilhado com o app) tem uma lista de credenciais autorizadas própria (`Auth`, `AuthScheme: SECRETS`), **separada** das roles que existem de fato no Postgres. Criar uma role no Postgres com `CREATE ROLE` não basta — o proxy rejeita a conexão com `"This RDS proxy has no credentials for the role"` até você registrar um secret (formato `{"username":..., "password":...}`, chaves minúsculas — diferente do formato livre que usamos pros nossos próprios secrets) na allowlist do proxy via `aws rds modify-db-proxy`, e dar `secretsmanager:GetSecretValue` nesse secret pra role IAM que o proxy assume.
