@@ -9,6 +9,8 @@ Regras que não mudam:
   conteúdo da mensagem.
 - No máximo 1 aviso a cada 30 minutos por tipo; o seguinte diz quantas ocorrências houve desde o anterior. O limite é por
   tarefa do ECS.
+- Versão nova de fluxo (#586) é um evento, não um problema: não entra no limite de 30 minutos, mas cada processo avisa no
+  máximo `LIMITE_DE_VERSOES` por subida (trava contra reinício em laço).
 - A mensagem leva só tipo, motivo, fluxo e chamada. Nunca `chatId`, CPF, RG, nome, telefone nem relato.
 """
 
@@ -25,12 +27,14 @@ from maria.shared.logger import logger
 
 ORIGEM = "maria-api"
 INTERVALO_S = 30 * 60
+LIMITE_DE_VERSOES = 10
 AMBIENTE_DA_PRODUCAO = "producao"
 MOTIVOS_DE_ERRO = frozenset({"erro_interno", "falha_cadastro", "falha_encaminhamento", "falha_envio_email"})
 
 _ultimo_aviso: dict[str, float] = {}
 _suprimidos: dict[str, int] = {}
 _em_falha: set[str] = set()
+_versoes_avisadas = 0
 _tarefas: set[asyncio.Task[None]] = set()
 
 
@@ -127,3 +131,28 @@ def avisar_handoff_por_erro(fluxo_id: str, motivo: str | None) -> bool:
         "Um atendimento terminou no atendimento humano por erro do sistema.",
         {"Motivo": motivo, "Fluxo": fluxo_id},
     )
+
+
+def _curto(valor: object, limite: int) -> str:
+    texto = " ".join(str(valor or "").split())
+    return texto if len(texto) <= limite else texto[: limite - 1] + "…"
+
+
+def avisar_versao_de_fluxo(versao: dict[str, Any]) -> bool:
+    """Um fluxo ganhou versão nova em produção (#586). Só campos do versionamento, nunca dado de assistido."""
+    global _versoes_avisadas
+    if not ligado() or _versoes_avisadas >= LIMITE_DE_VERSOES:
+        return False
+    _versoes_avisadas += 1
+    dados = {"Fluxo": _curto(versao.get("nome") or versao.get("fluxo"), 80)}
+    for rotulo, chave, limite in (
+        ("Solicitado por", "solicitante", 80),
+        ("PR", "pr_numero", 10),
+        ("Commit", "commit_sha", 7),
+    ):
+        if versao.get(chave):
+            dados[rotulo] = _curto(versao[chave], limite)
+    texto = _curto(versao.get("resumo"), 600) or "Sem resumo registrado."
+    titulo = f"Fluxo {dados['Fluxo']} mudou em produção"
+    _enviar_em_segundo_plano(_corpo("info", titulo, texto, dados), _publicar)
+    return True

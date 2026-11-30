@@ -49,6 +49,10 @@ Somente leitura, para o Visor (#15 do visor-maria, que não lê o banco da Maria
 
 **Subir em cada ambiente (manual, como os demais segredos).** 1) Gerar uma chave aleatória longa e guardá-la no segredo do ambiente no Secrets Manager, com o nome `VERSOES_API_KEY`, e no Visor. 2) Só depois, listar `VERSOES_API_KEY` entre os `secrets` da task em `infra/terraform-sp/ecs.tf` (release) e `prod.tf` (produção) e aplicar. Injetar antes de a chave existir no segredo faz a task falhar ao subir.
 
+## Aviso no Telegram (#586)
+
+Quando o registro grava uma versão **nova** de um fluxo na produção, a Maria publica no tópico de avisos (`avisos_equipe.avisar_versao_de_fluxo`): fluxo, solicitante, PR, commit curto e resumo, só campos do versionamento. Reinício sem mudança não avisa. A primeira gravação de um ambiente (todos os fluxos sem versão anterior) é só a linha de base e não avisa. Cada versão é um evento (sem o limite de 30 minutos), com trava de 10 avisos por subida. Release e ambientes sem `AVISOS_TOPIC_ARN` não publicam, e erro ao publicar nunca desfaz o registro.
+
 ## Rollback (manual)
 
 A tabela diz qual commit e qual imagem usar. Voltar tudo: redeployar a imagem `sha-<commit>`. Voltar só um fluxo: `git revert` dos commits da pasta dele, PR e deploy (se `mudou_codigo_compartilhado` for verdadeiro, confira os outros fluxos). Conversa em andamento retoma com o grafo do código novo: ver #543.
