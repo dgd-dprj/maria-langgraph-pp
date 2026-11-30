@@ -26,7 +26,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from maria.api import atendimentos, basicas, orquestrador, versoes, webhook_whatsapp
+from maria.api import atendimentos, basicas, orquestrador, status, versoes, webhook_whatsapp
 from maria.api.docs import registrar_docs
 from maria.api.pipeline import PipelineFastify
 from maria.fluxos import ambiente, catalogo_para_classificacao, fluxos_ligados, fluxos_por_id
@@ -153,11 +153,19 @@ def criar_app(inicializadores: Sequence[Inicializador] = INICIALIZADORES_PADRAO,
         *(webhook_whatsapp.ROTAS if webhook_whatsapp.ligado() else ()),
         # #547: leitura das versões dos fluxos para o Visor, com chave própria; sem `VERSOES_API_KEY` a rota não existe (404).
         *(versoes.ROTAS if versoes.ligado() else ()),
+        # #581: dependências (banco e Verde) para o `/status` do bot do Telegram, com chave própria; sem `STATUS_API_KEY`, 404.
+        *(status.ROTAS if status.ligado() else ()),
     ]
     registrar_docs(app, rotas)
     chave_versoes = versoes.chave_configurada()
     if chave_versoes == chave_api:
         raise RuntimeError("VERSOES_API_KEY deve ser diferente da API_KEY (a chave da Tykhe não pode abrir a leitura das versões)")
-    chaves_extras = {versoes.CHAVE: chave_versoes} if chave_versoes else {}
+    chave_status = status.chave_configurada()
+    if chave_status is not None and chave_status in (chave_api, chave_versoes):
+        raise RuntimeError("STATUS_API_KEY deve ser diferente da API_KEY e da VERSOES_API_KEY (uma chave não abre a rota da outra)")
+    chaves_extras = {
+        **({versoes.CHAVE: chave_versoes} if chave_versoes else {}),
+        **({status.CHAVE: chave_status} if chave_status else {}),
+    }
     app.add_middleware(PipelineFastify, rotas=rotas, chave_api=chave_api, chaves_extras=chaves_extras)
     return app

@@ -172,6 +172,10 @@ Usado pelo subgrafo `src/maria/subgrafos/cadastro_pessoa/` quando o CPF informad
 
 `CadastrarPessoaDTO` completo também aceita telefones, gênero, nacionalidade e representante legal — nenhum desses é enviado ainda (decisão registrada na issue #171: chatbot não pede esses dados por enquanto, fica pra melhoria futura).
 
+## Comando `/status` no Telegram (issue #581)
+
+No grupo "Monitoramento Maria CRC", `/status` responde se a produção, o banco e o Verde estão de pé. A Lambda do bot (`infra/terraform-sp/lambdas/avisos_bot/`) só atende com o segredo do webhook e o `chat_id` do grupo certos; chama `/health` e `GET /status/dependencias` (Bearer `STATUS_API_KEY`, rota que não existe sem a chave). O Verde é consultado só por `GET /autenticacao/token/status` (leitura), com cache de 30 s. A resposta leva só ✅/❌ e texto fixo. Rollout: ver o cabeçalho de `infra/terraform-sp/avisos_bot.tf` (apply em duas etapas, `setWebhook` pelo Ícaro).
+
 ## RDS Proxy tem allowlist própria — achado configurando o Grafana (issue #83)
 
 Não é sobre a API do Verde em si, mas relevante pra quem for configurar outro acesso ao mesmo Postgres: o **RDS Proxy** que fica na frente do banco (compartilhado com o app) tem uma lista de credenciais autorizadas própria (`Auth`, `AuthScheme: SECRETS`), **separada** das roles que existem de fato no Postgres. Criar uma role no Postgres com `CREATE ROLE` não basta — o proxy rejeita a conexão com `"This RDS proxy has no credentials for the role"` até você registrar um secret (formato `{"username":..., "password":...}`, chaves minúsculas — diferente do formato livre que usamos pros nossos próprios secrets) na allowlist do proxy via `aws rds modify-db-proxy`, e dar `secretsmanager:GetSecretValue` nesse secret pra role IAM que o proxy assume.
