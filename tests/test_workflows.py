@@ -367,6 +367,22 @@ def test_o_aviso_roda_depois_da_renovacao_sem_mudar_o_resultado_do_job() -> None
     assert aviso["run"] == "python3 scripts/avisar_token_verde.py"
 
 
+@pytest.mark.parametrize(("nome", "ambiente"), [("deploy-prod.yml", "produção"), ("deploy-release.yml", "release")])
+def test_deploy_avisa_o_resultado_sem_mudar_o_resultado_do_deploy(nome: str, ambiente: str) -> None:
+    """#582: o último job roda sempre, depois do teste e do deploy, e nunca troca o resultado da execução."""
+    job = _carregar(nome)["jobs"]["avisar"]
+    assert job["needs"] == ["test", "deploy"] and job["if"] == "always()"
+    assert job["continue-on-error"] is True
+    aviso = next(p for p in job["steps"] if p.get("name") == "Avisar o resultado do deploy")
+    assert aviso["run"] == "python3 scripts/avisar_deploy.py"
+    assert aviso["env"]["AMBIENTE"] == ambiente
+    assert aviso["env"]["RESULTADO_TESTE"] == "${{ needs.test.result }}"
+    assert aviso["env"]["RESULTADO_DEPLOY"] == "${{ needs.deploy.result }}"
+    assert aviso["env"]["AVISOS_TOPIC_ARN"] == "${{ vars.AVISOS_TOPIC_ARN }}"
+    # Nenhum segredo do app ou do Verde entra no passo do aviso; só o que a mensagem leva.
+    assert not any("secrets." in str(valor) for valor in aviso["env"].values())
+
+
 def test_workflow_dispatch_tem_o_modo_de_teste_do_aviso_que_nao_renova() -> None:
     wf = _carregar("verificar-token-verde.yml")
     entrada = _gatilhos(wf)["workflow_dispatch"]["inputs"]["testar_aviso"]
