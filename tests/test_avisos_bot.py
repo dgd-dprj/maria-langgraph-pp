@@ -40,6 +40,8 @@ def bot(monkeypatch: pytest.MonkeyPatch) -> Any:
         "/status/hoje": (200, PARCIAL),
         "/status/hoje?dia=2026-11-29": (200, PARCIAL),
         "/status/hoje?dia=2026-11-28": (200, {**PARCIAL, "total": 40}),
+        "/status/hoje?mes=2026-10": (200, PARCIAL),
+        "/status/hoje?mes=2026-09": (200, PARCIAL),
         "/status/dependencias": (200, {"banco": {"ok": True, "detalhe": "respondeu"}, "verde": {"ok": False, "detalhe": "token expirado"}}),
     }
 
@@ -62,16 +64,16 @@ def _evento(texto: str = "/status", chat: str = GRUPO, segredo: str | None = SEG
 
 
 @pytest.mark.parametrize("texto", ["/status", "/status@MariaCRC_Bot", "/STATUS", "  /status  agora"])
-def test_status_responde_com_producao_banco_e_verde(bot: Any, texto: str) -> None:
+def test_status_responde_so_com_a_saude_em_texto(bot: Any, texto: str) -> None:
     assert bot.lambda_handler(_evento(texto), None, AGORA)["statusCode"] == 200
     token, chat, resposta = bot.enviadas[0]
-    assert (token, chat) == (TOKEN_DO_BOT, GRUPO)
+    assert (token, chat) == (TOKEN_DO_BOT, GRUPO) and bot.fotos == []
     assert "Produção ✅" in resposta and "Banco ✅ respondeu" in resposta and "Verde ❌ token expirado" in resposta
     assert "12:00" in resposta  # 15:00 UTC em Brasília
     assert bot.chamadas[1][1] == {"authorization": f"Bearer {CHAVE_DO_STATUS}"}
-    # Parcial do dia dentro do /status (pedido do Ícaro): mesmas métricas do /hoje, com título curto.
-    assert "Parcial do dia (desde 00:00)" in resposta and "Atendimentos iniciados: 38" in resposta
-    assert [c[0].removeprefix("https://producao.exemplo") for c in bot.chamadas] == ["/health", "/status/dependencias", "/status/hoje"]
+    # Papéis separados (pedido do Ícaro): a parcial do dia é do /hoje, e o /status não a consulta.
+    assert "Parcial" not in resposta and "Atendimentos iniciados" not in resposta
+    assert [c[0].removeprefix("https://producao.exemplo") for c in bot.chamadas] == ["/health", "/status/dependencias"]
     assert CHAVE_DO_STATUS not in resposta and TOKEN_DO_BOT not in resposta
 
 
@@ -124,22 +126,14 @@ PARCIAL = {
 }
 
 
-def test_status_com_banco_fora_mostra_o_aviso_da_parcial_sem_derrubar_o_resto(bot: Any) -> None:
-    bot.respostas["/status/hoje"] = (200, {"ok": False, "detalhe": "falha ao consultar"})
-    bot.lambda_handler(_evento("/status"), None, AGORA)
-    resposta = bot.enviadas[0][2]
-    assert "Produção ✅" in resposta and "Parcial do dia (desde 00:00)" in resposta
-    assert "Não consegui consultar o banco agora." in resposta
-
-
 @pytest.mark.parametrize("texto", ["/hoje", "/hoje@MariaCRC_Bot", "/HOJE"])
 def test_hoje_responde_com_a_parcial_do_dia(bot: Any, texto: str) -> None:
     bot.respostas["/status/hoje"] = (200, PARCIAL)
     assert bot.lambda_handler(_evento(texto), None, AGORA)["statusCode"] == 200
     assert [c[0] for c in bot.chamadas] == ["https://producao.exemplo/status/hoje"]
     assert bot.chamadas[0][1] == {"authorization": f"Bearer {CHAVE_DO_STATUS}"}
-    _, chat, resposta = bot.enviadas[0]
-    assert chat == GRUPO
+    _, chat, png, resposta = bot.fotos[0]
+    assert chat == GRUPO and png.startswith(b"\x89PNG")
     assert "Parcial de hoje (30/11, até 12:00, Brasília)" in resposta
     assert "Atendimentos iniciados: 38" in resposta
     assert "Por assunto: Pessoa presa 20 · Violência doméstica 10 · Plano de saúde 6 · Outros 2" in resposta
@@ -153,19 +147,19 @@ def test_hoje_responde_com_a_parcial_do_dia(bot: Any, texto: str) -> None:
 def test_hoje_fora_do_grupo_ou_sem_segredo_nao_consulta(bot: Any) -> None:
     bot.lambda_handler(_evento("/hoje", chat="-100"), None, AGORA)
     bot.lambda_handler(_evento("/hoje", segredo="errado"), None, AGORA)
-    assert bot.chamadas == [] and bot.enviadas == []
+    assert bot.chamadas == [] and bot.enviadas == [] and bot.fotos == []
 
 
 def test_hoje_sem_atendimento_e_com_banco_fora(bot: Any) -> None:
     bot.respostas["/status/hoje"] = (200, {"ok": True, "total": 0})
     bot.lambda_handler(_evento("/hoje"), None, AGORA)
-    assert "Nenhum atendimento ainda hoje." in bot.enviadas[-1][2]
+    assert "Nenhum atendimento ainda hoje." in bot.fotos[-1][3]
     bot.respostas["/status/hoje"] = (200, {"ok": False, "detalhe": "falha ao consultar"})
     bot.lambda_handler(_evento("/hoje"), None, AGORA)
-    assert "Não consegui consultar o banco agora." in bot.enviadas[-1][2]
+    assert "Não consegui consultar o banco agora." in bot.fotos[-1][3]
     bot.respostas["/status/hoje"] = (0, None)
     bot.lambda_handler(_evento("/hoje"), None, AGORA)
-    assert "Não consegui consultar o banco agora." in bot.enviadas[-1][2]
+    assert "Não consegui consultar o banco agora." in bot.fotos[-1][3]
 
 
 def test_ontem_manda_o_painel_do_dia_anterior_com_legenda(bot: Any) -> None:
@@ -189,3 +183,30 @@ def test_resumo_com_banco_fora_avisa_em_vez_de_calar(bot: Any) -> None:
     bot.respostas["/status/hoje?dia=2026-11-29"] = (500, None)
     bot.lambda_handler({"resumo_diario": True}, None, AGORA)
     assert "Não consegui consultar o banco" in bot.fotos[0][3] and bot.fotos[0][2].startswith(b"\x89PNG")
+
+
+def test_sem_o_pillow_o_comando_responde_em_texto(bot: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(__import__("sys").modules, "painel", None)  # `import painel` levanta ImportError, como numa Lambda sem a layer
+    for comando in ("/hoje", "/ontem", "/mes"):
+        bot.lambda_handler(_evento(comando), None, AGORA)
+    assert bot.fotos == [] and len(bot.enviadas) == 3
+    assert all("não consegui montar a imagem" in texto for _, _, texto in bot.enviadas)
+    assert "Parcial de hoje" in bot.enviadas[0][2]
+    assert "Resumo de 29/11" in bot.enviadas[1][2] and "Resumo de outubro de 2026" in bot.enviadas[2][2]
+
+
+def test_mes_e_a_agenda_mensal_mandam_o_painel_do_mes_anterior(bot: Any) -> None:
+    bot.respostas["/status/hoje?mes=2026-10"] = (200, {**PARCIAL, "total": 900})
+    bot.respostas["/status/hoje?mes=2026-09"] = (200, {**PARCIAL, "total": 800})
+    bot.lambda_handler(_evento("/mes"), None, AGORA)
+    assert bot.lambda_handler({"resumo_mensal": True}, None, AGORA)["statusCode"] == 200
+    chamadas = [c[0].removeprefix("https://producao.exemplo") for c in bot.chamadas]
+    assert chamadas == ["/status/hoje?mes=2026-10", "/status/hoje?mes=2026-09"] * 2
+    assert len(bot.fotos) == 2 and all("Resumo de outubro de 2026" in f[3] and f[2].startswith(b"\x89PNG") for f in bot.fotos)
+
+
+def test_a_agenda_mensal_de_janeiro_olha_dezembro(bot: Any) -> None:
+    bot.respostas["/status/hoje?mes=2025-12"] = (200, PARCIAL)
+    bot.respostas["/status/hoje?mes=2025-11"] = (200, PARCIAL)
+    bot.lambda_handler({"resumo_mensal": True}, None, datetime(2026, 1, 1, 13, 0, tzinfo=UTC))
+    assert "Resumo de dezembro de 2025" in bot.fotos[0][3]

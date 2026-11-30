@@ -7,7 +7,7 @@ dado de pessoa. As cores e a fonte (Archivo) são as do `painel.css` do visor-ma
 from __future__ import annotations
 
 import io
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +30,6 @@ FUNDO_RUIM = "#fdeceb"
 BORDA_RUIM = "#f2c2bd"
 CORES_DAS_BARRAS = (BOM, AZUL, DOURADO, ATENCAO, "#c9cec5")
 PASTA_DAS_FONTES = Path(__file__).resolve().parent / "fontes"
-MESES = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
 
 
 def _fonte(tamanho: int, peso: int = 400) -> Any:
@@ -101,35 +100,33 @@ def _bloco_de_barras(
     return topo + altura
 
 
-def _variacao(atual: int, anterior: Any) -> str:
+def _variacao(atual: int, anterior: Any, rotulo: str = "anteontem") -> str:
     if not isinstance(anterior, int) or isinstance(anterior, bool):
         return ""
     diferenca = atual - anterior
-    return "igual a anteontem" if diferenca == 0 else f"{'+' if diferenca > 0 else '−'}{abs(diferenca)} vs. anteontem"
+    return f"igual a {rotulo}" if diferenca == 0 else f"{'+' if diferenca > 0 else '−'}{_numero(abs(diferenca))} vs. {rotulo}"
 
 
-def legenda(dados: dict[str, Any], dia: date) -> str:
-    """A legenda curta da foto, para quem lê só a mensagem."""
-    titulo = f"Resumo de {dia:%d/%m} (Brasília)"
-    if dados.get("ok") is not True or not isinstance(dados.get("total"), int):
-        return f"{titulo}\n\n❌ Não consegui consultar o banco."
-    erros = (dados.get("errosDoSistema") or {}).get("total", 0)
-    humano = sum(n for _, n in _pares(dados.get("handoffPorMotivo")))
-    return f"{titulo}\n\n{dados['total']} atendimentos · {humano} foram ao humano · {erros} por erro do sistema"
-
-
-def desenhar(dados: dict[str, Any], dia: date, anterior: dict[str, Any] | None = None, lido_em: datetime | None = None) -> bytes:
-    """O PNG do painel. `dados` e `anterior` são corpos de `/status/hoje?dia=`; `anterior` (anteontem) é opcional."""
+def desenhar(
+    dados: dict[str, Any],
+    titulo: str,
+    subtitulo: str,
+    anterior: dict[str, Any] | None = None,
+    rotulo_anterior: str = "anteontem",
+    lido_em: datetime | None = None,
+    vazio: str = "Nenhum atendimento neste período.",
+) -> bytes:
+    """O PNG do painel. `dados` e `anterior` são corpos de `/status/hoje` (com `?dia=`, `?mes=` ou sem parâmetro)."""
     total = dados["total"] if dados.get("ok") is True and isinstance(dados.get("total"), int) else None
-    imagem = Image.new("RGB", (LARGURA, 1500), FUNDO)
+    imagem = Image.new("RGB", (LARGURA, 1600), FUNDO)
     d = ImageDraw.Draw(imagem)
     d.text((MARGEM, 34), "Visor Maria", font=_fonte(14, 600), fill=BOM)
-    d.text((MARGEM, 54), f"Resumo de {dia.day} de {MESES[dia.month - 1]} de {dia.year}", font=_fonte(32, 700), fill=TEXTO)
-    d.text((MARGEM, 98), "Produção, dia fechado (Brasília). Só contagens, sem dado de assistido.", font=_fonte(15), fill=SUAVE)
+    d.text((MARGEM, 54), titulo, font=_fonte(32, 700), fill=TEXTO)
+    d.text((MARGEM, 98), subtitulo, font=_fonte(15), fill=SUAVE)
     topo = 140
     if total is None:
         d.rounded_rectangle((MARGEM, topo, LARGURA - MARGEM, topo + 90), radius=10, fill=FUNDO_RUIM, outline=BORDA_RUIM)
-        d.text((MARGEM + 20, topo + 30), "Não consegui consultar o banco para este dia.", font=_fonte(20, 600), fill=RUIM)
+        d.text((MARGEM + 20, topo + 30), "Não consegui consultar o banco para este período.", font=_fonte(20, 600), fill=RUIM)
         return _png(imagem, topo + 130)
 
     erros = dados.get("errosDoSistema") if isinstance(dados.get("errosDoSistema"), dict) else {}
@@ -137,7 +134,7 @@ def desenhar(dados: dict[str, Any], dia: date, anterior: dict[str, Any] | None =
     humano = sum(n for _, n in _pares(dados.get("handoffPorMotivo")))
     concluidos = dict(_pares(dados.get("porSituacao"))).get("concluido", 0)
     cartoes = [
-        ("Atendimentos", _numero(total), _variacao(total, (anterior or {}).get("total")), TEXTO),
+        ("Atendimentos", _numero(total), _variacao(total, (anterior or {}).get("total"), rotulo_anterior), TEXTO),
         ("Concluídos", _numero(concluidos), "", BOM),
         ("Foram ao humano", _numero(humano), "", TEXTO),
         ("Erros do sistema", _numero(erros.get("total", 0)), "", RUIM if erros.get("total", 0) else BOM),
@@ -148,14 +145,14 @@ def desenhar(dados: dict[str, Any], dia: date, anterior: dict[str, Any] | None =
         esquerda = MARGEM + i * (largura_cartao + 14)
         _cartao(d, (esquerda, topo, esquerda + largura_cartao, topo + 112), rotulo, valor, nota, tom)
     topo += 112 + 24
-    vazio = "Nenhum atendimento neste dia." if total == 0 else "Nenhum."
-    for titulo, chave, cor in (
+    vazio = vazio if total == 0 else "Nenhum."
+    for rotulo, chave, cor in (
         ("Por assunto", "porFluxo", None),
-        ("Situação ao fim do dia", "porSituacao", None),
+        ("Situação", "porSituacao", None),
         ("Para onde foram", "porDestino", None),
         ("Atendimento humano, por motivo", "handoffPorMotivo", ATENCAO),
     ):
-        topo = _bloco_de_barras(d, topo, titulo, _pares(dados.get(chave)), vazio, cor) + 16
+        topo = _bloco_de_barras(d, topo, rotulo, _pares(dados.get(chave)), vazio, cor) + 16
     topo = _bloco_de_barras(d, topo, "Erros do sistema, por motivo", _pares(erros.get("porMotivo")), "Nenhum erro do sistema.", RUIM) + 16
     topo = _bloco_de_barras(d, topo, "Voltaram para a Tykhe, por tipoCaso", _pares(tykhe.get("porTipoCaso")), "Nenhum.", AZUL) + 16
     rodape = f"Tokens gastos: {_numero(int(dados.get('tokens') or 0))}"

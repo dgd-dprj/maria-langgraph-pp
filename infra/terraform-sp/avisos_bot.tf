@@ -94,8 +94,7 @@ resource "aws_lambda_permission" "avisos_bot_invoke" {
   principal     = "*"
 }
 
-# Resumo diário em imagem (#587). Desligado por padrão: com `-var avisos_resumo_diario=true` nasce a layer do Pillow e a agenda das 8h
-# (Brasília). A layer vem de `scripts/construir_layer_pillow.sh` (wheel manylinux do Python 3.12), que gera o zip em .build/ (fora do git).
+# Resumo diário em imagem (#587). Desligado por padrão: com `-var avisos_resumo_diario=true` nasce a layer do Pillow e as agendas (diária às 9h e mensal, no dia 1º, às 10h, de Brasília). A layer vem de `scripts/construir_layer_pillow.sh` (wheel manylinux do Python 3.12), que gera o zip em .build/ (fora do git).
 # Sem a layer a Lambda segue respondendo, mas o resumo sai só em texto.
 resource "aws_lambda_layer_version" "pillow" {
   count               = var.avisos_resumo_diario ? 1 : 0
@@ -109,8 +108,8 @@ resource "aws_lambda_layer_version" "pillow" {
 resource "aws_cloudwatch_event_rule" "resumo_diario" {
   count               = var.avisos_resumo_diario ? 1 : 0
   name                = "${var.project}-resumo-diario-sp"
-  description         = "Resumo do dia anterior no grupo do Telegram, às 8h de Brasília (11h UTC)."
-  schedule_expression = "cron(0 11 * * ? *)"
+  description         = "Resumo do dia anterior no grupo do Telegram, às 9h de Brasília (12h UTC)."
+  schedule_expression = "cron(0 12 * * ? *)"
 }
 
 resource "aws_cloudwatch_event_target" "resumo_diario" {
@@ -127,4 +126,28 @@ resource "aws_lambda_permission" "resumo_diario" {
   function_name = aws_lambda_function.avisos_bot.function_name
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.resumo_diario[0].arn
+}
+
+# Resumo do mês anterior: dia 1º de cada mês, 10h de Brasília (13h UTC; o Brasil está sem horário de verão).
+resource "aws_cloudwatch_event_rule" "resumo_mensal" {
+  count               = var.avisos_resumo_diario ? 1 : 0
+  name                = "${var.project}-resumo-mensal-sp"
+  description         = "Resumo do mês anterior no grupo do Telegram, todo dia 1º às 10h de Brasília (13h UTC)."
+  schedule_expression = "cron(0 13 1 * ? *)"
+}
+
+resource "aws_cloudwatch_event_target" "resumo_mensal" {
+  count = var.avisos_resumo_diario ? 1 : 0
+  rule  = aws_cloudwatch_event_rule.resumo_mensal[0].name
+  arn   = aws_lambda_function.avisos_bot.arn
+  input = jsonencode({ resumo_mensal = true })
+}
+
+resource "aws_lambda_permission" "resumo_mensal" {
+  count         = var.avisos_resumo_diario ? 1 : 0
+  statement_id  = "AllowEventBridgeResumoMensal"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.avisos_bot.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.resumo_mensal[0].arn
 }
