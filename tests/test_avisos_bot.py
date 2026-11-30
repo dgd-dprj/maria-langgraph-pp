@@ -36,6 +36,7 @@ def bot(monkeypatch: pytest.MonkeyPatch) -> Any:
     handler.chamadas = []
     handler.respostas = {
         "/health": (200, {"status": "ok"}),
+        "/status/hoje": (200, PARCIAL),
         "/status/dependencias": (200, {"banco": {"ok": True, "detalhe": "respondeu"}, "verde": {"ok": False, "detalhe": "token expirado"}}),
     }
 
@@ -63,6 +64,9 @@ def test_status_responde_com_producao_banco_e_verde(bot: Any, texto: str) -> Non
     assert "Produção ✅" in resposta and "Banco ✅ respondeu" in resposta and "Verde ❌ token expirado" in resposta
     assert "12:00" in resposta  # 15:00 UTC em Brasília
     assert bot.chamadas[1][1] == {"authorization": f"Bearer {CHAVE_DO_STATUS}"}
+    # Parcial do dia dentro do /status (pedido do Ícaro): mesmas métricas do /hoje, com título curto.
+    assert "Parcial do dia (desde 00:00)" in resposta and "Atendimentos iniciados: 38" in resposta
+    assert [c[0].removeprefix("https://producao.exemplo") for c in bot.chamadas] == ["/health", "/status/dependencias", "/status/hoje"]
     assert CHAVE_DO_STATUS not in resposta and TOKEN_DO_BOT not in resposta
 
 
@@ -112,6 +116,14 @@ PARCIAL = {
     "errosDoSistema": {"total": 2, "porMotivo": {"falha_infra_verde": 2}},
     "tokens": 123456,
 }
+
+
+def test_status_com_banco_fora_mostra_o_aviso_da_parcial_sem_derrubar_o_resto(bot: Any) -> None:
+    bot.respostas["/status/hoje"] = (200, {"ok": False, "detalhe": "falha ao consultar"})
+    bot.lambda_handler(_evento("/status"), None, AGORA)
+    resposta = bot.enviadas[0][2]
+    assert "Produção ✅" in resposta and "Parcial do dia (desde 00:00)" in resposta
+    assert "Não consegui consultar o banco agora." in resposta
 
 
 @pytest.mark.parametrize("texto", ["/hoje", "/hoje@MariaCRC_Bot", "/HOJE"])
