@@ -113,6 +113,18 @@ class Banco:
 
 
 @pytest.fixture
+def avisos(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    enviados: list[dict[str, Any]] = []
+
+    def guardar(versao: dict[str, Any]) -> bool:
+        enviados.append(versao)
+        return True
+
+    monkeypatch.setattr(registro, "avisar_versao_de_fluxo", guardar)
+    return enviados
+
+
+@pytest.fixture
 def banco(monkeypatch: pytest.MonkeyPatch) -> Banco:
     b = Banco()
     monkeypatch.setattr(registro, "criar_pool", lambda _url: b)
@@ -149,6 +161,28 @@ async def test_mudanca_grava_so_o_fluxo_que_mudou_com_autoria_e_resumo(raiz: Pat
     assert nova["mudou_codigo_compartilhado"] is False
     assert [p["numero"] for p in nova["prs"]] == [10]
     assert any(a["item"].endswith("::textos") for a in nova["alteracoes"])
+
+
+async def test_versao_nova_avisa_a_equipe_e_a_primeira_gravacao_do_ambiente_nao(
+    raiz: Path, banco: Banco, avisos: list[dict[str, Any]]
+) -> None:
+    await registrar_versoes("postgresql://x", "producao", montar_manifesto(raiz), META)
+    assert avisos == []  # linha de base: todos os fluxos sem versão anterior
+    escrever(raiz, "fluxos/exemplo/graph.py", GRAFO.replace("Qual o seu nome?", "Qual o nome completo?"))
+    await registrar_versoes("postgresql://x", "producao", montar_manifesto(raiz), META)
+    assert [(a["fluxo"], a["solicitante"], a["pr_numero"], a["commit_sha"]) for a in avisos] == [(ID, "Nicole", 10, "abc123")]
+    await registrar_versoes("postgresql://x", "producao", montar_manifesto(raiz), META)
+    assert len(avisos) == 1  # reinício sem mudança não avisa
+
+
+async def test_erro_ao_avisar_nao_desfaz_o_registro(raiz: Path, banco: Banco, monkeypatch: pytest.MonkeyPatch) -> None:
+    def quebra(_versao: dict[str, Any]) -> bool:
+        raise RuntimeError("sns fora")
+
+    monkeypatch.setattr(registro, "avisar_versao_de_fluxo", quebra)
+    await registrar_versoes("postgresql://x", "producao", montar_manifesto(raiz), META)
+    escrever(raiz, "fluxos/exemplo/graph.py", GRAFO.replace("Qual o seu nome?", "Qual o nome completo?"))
+    assert await registrar_versoes("postgresql://x", "producao", montar_manifesto(raiz), META) == [ID]
 
 
 async def test_sem_pr_o_resumo_e_automatico(raiz: Path, banco: Banco) -> None:
