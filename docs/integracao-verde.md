@@ -191,6 +191,10 @@ Cada comando tem um papel: `/status` é só a **saúde da infra** (Produção, B
 
 O `terraform-drift.yml` agora roda o `plan` (só leitura, `-lock=false`, nunca aplica) da Virgínia e de SP, por push e todo dia às 8h de Brasília. No SP, `scripts/avisar_drift.py` publica no tópico de avisos: **Drift no Terraform de SP** quando o plan tem diferença (contagem por ação e endereço dos recursos, sem chave nem valor) e **o plan falhou** quando ele não termina; plan limpo não avisa. A Virgínia (legado) segue só falhando o check. O papel OIDC precisa ler os recursos de SP; se faltar permissão, o aviso diário será o "plan falhou".
 
+### Alarmes de infra no grupo (issue #583)
+
+Três alarmes do CloudWatch de produção em SP publicam no tópico de avisos, na entrada em alarme e na volta ao normal: **Produção sem tarefa rodando** (`api-prod-sp` com 0 tarefas por 5 minutos), **Banco de produção com pouco espaço** (livre abaixo de `alarme_banco_espaco_livre_gib`, padrão 4 GiB) e **Banco de produção com CPU alta** (acima de `alarme_banco_cpu_percentual`, padrão 80%, por 10 minutos). O orçamento de US$ 20 do ECR também publica no tópico. A política do tópico deixa só o CloudWatch e o Budgets da própria conta publicarem. A Lambda do Telegram entende o JSON do alarme e o texto do Budgets. Apply só por `-target` e com OK escrito.
+
 ## RDS Proxy tem allowlist própria — achado configurando o Grafana (issue #83)
 
 Não é sobre a API do Verde em si, mas relevante pra quem for configurar outro acesso ao mesmo Postgres: o **RDS Proxy** que fica na frente do banco (compartilhado com o app) tem uma lista de credenciais autorizadas própria (`Auth`, `AuthScheme: SECRETS`), **separada** das roles que existem de fato no Postgres. Criar uma role no Postgres com `CREATE ROLE` não basta — o proxy rejeita a conexão com `"This RDS proxy has no credentials for the role"` até você registrar um secret (formato `{"username":..., "password":...}`, chaves minúsculas — diferente do formato livre que usamos pros nossos próprios secrets) na allowlist do proxy via `aws rds modify-db-proxy`, e dar `secretsmanager:GetSecretValue` nesse secret pra role IAM que o proxy assume.

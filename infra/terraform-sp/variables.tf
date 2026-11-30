@@ -79,3 +79,21 @@ variable "avisos_resumo_diario" {
   type        = bool
   default     = false
 }
+
+variable "alarmes_infra" {
+  description = "Liga os alarmes de infra da produção que avisam no tópico de avisos (#583): sem tarefa, pouco espaço e CPU alta no banco."
+  type        = bool
+  default     = true
+}
+
+variable "alarme_banco_espaco_livre_gib" {
+  description = "Espaço livre do banco, em GiB, abaixo do qual o alarme dispara (#583). O banco tem 20 GiB e cresce sozinho até 100; o padrão é 20%."
+  type        = number
+  default     = 4
+}
+
+variable "alarme_banco_cpu_percentual" {
+  description = "CPU do banco, em %, acima da qual o alarme dispara depois de 10 minutos (#583)."
+  type        = number
+  default     = 80
+}
