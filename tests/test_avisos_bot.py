@@ -27,6 +27,7 @@ def _carregar() -> Any:
 @pytest.fixture
 def bot(monkeypatch: pytest.MonkeyPatch) -> Any:
     handler = _carregar()
+    monkeypatch.syspath_prepend(str(RAIZ / "infra/terraform-sp/lambdas/avisos_bot"))  # o `painel.py` fica ao lado, no pacote da Lambda
     monkeypatch.setenv("URL_PRODUCAO", "https://producao.exemplo")
     segredos = {
         "SEGREDO_BOT": {"webhook_secret": SEGREDO_DO_WEBHOOK, "status_api_key": CHAVE_DO_STATUS},
@@ -37,6 +38,8 @@ def bot(monkeypatch: pytest.MonkeyPatch) -> Any:
     handler.respostas = {
         "/health": (200, {"status": "ok"}),
         "/status/hoje": (200, PARCIAL),
+        "/status/hoje?dia=2026-11-29": (200, PARCIAL),
+        "/status/hoje?dia=2026-11-28": (200, {**PARCIAL, "total": 40}),
         "/status/dependencias": (200, {"banco": {"ok": True, "detalhe": "respondeu"}, "verde": {"ok": False, "detalhe": "token expirado"}}),
     }
 
@@ -48,6 +51,8 @@ def bot(monkeypatch: pytest.MonkeyPatch) -> Any:
     handler._abrir = abrir
     handler.enviadas = []
     handler._responder = lambda token, chat, texto: handler.enviadas.append((token, chat, texto))
+    handler.fotos = []
+    handler._enviar_foto = lambda token, chat, png, legenda: handler.fotos.append((token, chat, png, legenda))
     return handler
 
 
@@ -161,3 +166,26 @@ def test_hoje_sem_atendimento_e_com_banco_fora(bot: Any) -> None:
     bot.respostas["/status/hoje"] = (0, None)
     bot.lambda_handler(_evento("/hoje"), None, AGORA)
     assert "Não consegui consultar o banco agora." in bot.enviadas[-1][2]
+
+
+def test_ontem_manda_o_painel_do_dia_anterior_com_legenda(bot: Any) -> None:
+    bot.lambda_handler(_evento("/ontem"), None, AGORA)
+    assert [c[0].removeprefix("https://producao.exemplo") for c in bot.chamadas] == [
+        "/status/hoje?dia=2026-11-29",
+        "/status/hoje?dia=2026-11-28",
+    ]
+    token, chat, png, legenda = bot.fotos[0]
+    assert (token, chat) == (TOKEN_DO_BOT, GRUPO) and png.startswith(b"\x89PNG")
+    assert "Resumo de 29/11" in legenda and "38 atendimentos" in legenda and "5 foram ao humano" in legenda
+    assert bot.enviadas == []
+
+
+def test_a_agenda_dispara_o_mesmo_resumo_sem_webhook(bot: Any) -> None:
+    assert bot.lambda_handler({"resumo_diario": True}, None, AGORA)["statusCode"] == 200
+    assert len(bot.fotos) == 1 and "Resumo de 29/11" in bot.fotos[0][3]
+
+
+def test_resumo_com_banco_fora_avisa_em_vez_de_calar(bot: Any) -> None:
+    bot.respostas["/status/hoje?dia=2026-11-29"] = (500, None)
+    bot.lambda_handler({"resumo_diario": True}, None, AGORA)
+    assert "Não consegui consultar o banco" in bot.fotos[0][3] and bot.fotos[0][2].startswith(b"\x89PNG")

@@ -73,3 +73,9 @@ variable "avisos_emails" {
   default     = []
   description = "E-mails que assinam o tópico de avisos da equipe (#577). Vazio: só o Telegram recebe."
 }
+
+variable "avisos_resumo_diario" {
+  description = "Liga o resumo diário em imagem (#587): layer do Pillow e agenda das 8h. Precisa do zip de scripts/construir_layer_pillow.sh em .build/."
+  type        = bool
+  default     = false
+}

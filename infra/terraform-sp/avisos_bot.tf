@@ -15,8 +15,9 @@ resource "aws_secretsmanager_secret" "status_api" {
 
 data "archive_file" "avisos_bot" {
   type        = "zip"
-  source_file = "${path.module}/lambdas/avisos_bot/handler.py"
+  source_dir  = "${path.module}/lambdas/avisos_bot"
   output_path = "${path.module}/.build/avisos_bot.zip"
+  excludes    = ["__pycache__"]
 }
 
 resource "aws_iam_role" "avisos_bot" {
@@ -51,7 +52,9 @@ resource "aws_lambda_function" "avisos_bot" {
   handler          = "handler.lambda_handler"
   filename         = data.archive_file.avisos_bot.output_path
   source_code_hash = data.archive_file.avisos_bot.output_base64sha256
-  timeout          = 20
+  timeout          = 30
+  memory_size      = 256 # o painel do resumo diário (Pillow) desenha em memória
+  layers           = aws_lambda_layer_version.pillow[*].arn
 
   environment {
     variables = {
@@ -89,4 +92,39 @@ resource "aws_lambda_permission" "avisos_bot_invoke" {
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.avisos_bot.function_name
   principal     = "*"
+}
+
+# Resumo diário em imagem (#587). Desligado por padrão: com `-var avisos_resumo_diario=true` nasce a layer do Pillow e a agenda das 8h
+# (Brasília). A layer vem de `scripts/construir_layer_pillow.sh` (wheel manylinux do Python 3.12), que gera o zip em .build/ (fora do git).
+# Sem a layer a Lambda segue respondendo, mas o resumo sai só em texto.
+resource "aws_lambda_layer_version" "pillow" {
+  count               = var.avisos_resumo_diario ? 1 : 0
+  layer_name          = "${var.project}-pillow"
+  filename            = "${path.module}/.build/pillow-layer.zip"
+  source_code_hash    = filebase64sha256("${path.module}/.build/pillow-layer.zip")
+  compatible_runtimes = ["python3.12"]
+  description         = "Pillow para o painel do resumo diário (#587)."
+}
+
+resource "aws_cloudwatch_event_rule" "resumo_diario" {
+  count               = var.avisos_resumo_diario ? 1 : 0
+  name                = "${var.project}-resumo-diario-sp"
+  description         = "Resumo do dia anterior no grupo do Telegram, às 8h de Brasília (11h UTC)."
+  schedule_expression = "cron(0 11 * * ? *)"
+}
+
+resource "aws_cloudwatch_event_target" "resumo_diario" {
+  count = var.avisos_resumo_diario ? 1 : 0
+  rule  = aws_cloudwatch_event_rule.resumo_diario[0].name
+  arn   = aws_lambda_function.avisos_bot.arn
+  input = jsonencode({ resumo_diario = true })
+}
+
+resource "aws_lambda_permission" "resumo_diario" {
+  count         = var.avisos_resumo_diario ? 1 : 0
+  statement_id  = "AllowEventBridgeResumoDiario"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.avisos_bot.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.resumo_diario[0].arn
 }
