@@ -5,7 +5,8 @@ abre as rotas da outra. Sem `STATUS_API_KEY` a rota não existe (404), como a le
 público (sem tags).
 
 A resposta tem só `ok` e um texto fixo por dependência: nunca mensagem de exceção, URL, token nem dado do assistido. O
-Verde é consultado pelo `token/status` (leitura, a mesma consulta do deploy), no máximo 1 vez a cada 30 s.
+Verde é consultado por duas leituras sem dado de pessoa, no máximo 1 vez a cada 30 s: `GET /plantao/vigente` (a API responde de verdade) e
+`GET /autenticacao/token/status` (token válido, com a data de expiração).
 """
 
 from __future__ import annotations
@@ -14,7 +15,8 @@ import asyncio
 import contextlib
 import os
 import time
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -60,7 +62,29 @@ async def _consultar_banco() -> dict[str, Any]:
             await pool.close()
 
 
-def _ler_status_do_token(res: httpx.Response) -> dict[str, Any]:
+def _data_de_expiracao(valor: object) -> datetime | None:
+    """`expiraEm` do Verde: texto ISO ou época (s ou ms). Qualquer outra coisa vira None (nada é repetido na resposta)."""
+    try:
+        if isinstance(valor, (int, float)) and not isinstance(valor, bool):
+            return datetime.fromtimestamp(valor / 1000 if valor > 1e11 else valor, UTC)
+        if isinstance(valor, str):
+            data = datetime.fromisoformat(valor.replace("Z", "+00:00"))
+            return data if data.tzinfo else data.replace(tzinfo=timezone(timedelta(hours=-3)))
+    except (ValueError, OverflowError, OSError):
+        return None
+    return None
+
+
+def _validade_do_token(expira_em: object, agora: datetime) -> str:
+    data = _data_de_expiracao(expira_em)
+    if data is None:
+        return "token válido"
+    brasilia = timezone(timedelta(hours=-3))
+    dias = (data.astimezone(brasilia).date() - agora.astimezone(brasilia).date()).days
+    return f"token válido até {data.astimezone(brasilia):%d/%m/%Y} (faltam {dias} dias)"
+
+
+def _ler_status_do_token(res: httpx.Response, agora: datetime | None = None) -> dict[str, Any]:
     if res.status_code != 200:
         return {"ok": False, "detalhe": f"token recusado ou Verde com problema (HTTP {res.status_code})"}
     try:
@@ -76,29 +100,51 @@ def _ler_status_do_token(res: httpx.Response) -> dict[str, Any]:
         return {"ok": False, "detalhe": "token expirado"}
     if status.get("valido") is False:
         return {"ok": False, "detalhe": "token inválido"}
-    return {"ok": True, "detalhe": "token válido"}
+    return {"ok": True, "detalhe": _validade_do_token(status.get("expiraEm"), agora or datetime.now(UTC))}
 
 
-async def _consultar_verde() -> dict[str, Any]:
-    global _cache_verde
-    agora = time.monotonic()
-    if _cache_verde is not None and agora - _cache_verde[0] < CACHE_VERDE_S:
-        return _cache_verde[1]
+def _ler_plantao_vigente(res: httpx.Response) -> dict[str, Any]:
+    """`GET /plantao/vigente`: sem parâmetro e sem dado de pessoa; lista vazia (fora de plantão) também é 200. Só o formato conta."""
+    if res.status_code != 200:
+        return {"ok": False, "detalhe": f"API do Verde com problema (HTTP {res.status_code})"}
+    try:
+        corpo = res.json()
+    except ValueError:
+        return {"ok": False, "detalhe": "API do Verde com resposta ilegível"}
+    if not isinstance(corpo, dict) or not isinstance(corpo.get("dados"), list):
+        return {"ok": False, "detalhe": "API do Verde com formato inesperado"}
+    return {"ok": True, "detalhe": "API respondeu"}
+
+
+async def _chamar_verde(caminho: str, ler: Callable[[httpx.Response], dict[str, Any]]) -> dict[str, Any]:
     try:
         async with asyncio.timeout(PRAZO_VERDE_S):
             res = await obter_cliente_http().get(
-                f"{verde.VERDE_API_URL.rstrip('/')}/autenticacao/token/status",
+                f"{verde.VERDE_API_URL.rstrip('/')}{caminho}",
                 headers={
                     "accept": "application/json",
                     "authorization": f"Bearer {verde.VERDE_JWT_TOKEN}",
                     "x-client-id": verde.VERDE_CLIENT_ID,
                 },
             )
-        resultado = _ler_status_do_token(res)
+        return ler(res)
     except TimeoutError:
-        resultado = {"ok": False, "detalhe": "sem resposta em 5 s"}
+        return {"ok": False, "detalhe": "sem resposta em 5 s"}
     except Exception:
-        resultado = {"ok": False, "detalhe": "sem resposta do Verde"}
+        return {"ok": False, "detalhe": "sem resposta do Verde"}
+
+
+async def _consultar_verde() -> dict[str, Any]:
+    """Uma linha para o /status: a API responde (plantão vigente) e o token vale (com a data de expiração)."""
+    global _cache_verde
+    agora = time.monotonic()
+    if _cache_verde is not None and agora - _cache_verde[0] < CACHE_VERDE_S:
+        return _cache_verde[1]
+    api, token = await asyncio.gather(
+        _chamar_verde("/plantao/vigente", _ler_plantao_vigente),
+        _chamar_verde("/autenticacao/token/status", _ler_status_do_token),
+    )
+    resultado = {"ok": bool(api["ok"] and token["ok"]), "detalhe": f"{api['detalhe']}; {token['detalhe']}"}
     _cache_verde = (agora, resultado)
     return resultado
 
