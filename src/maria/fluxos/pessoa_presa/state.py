@@ -16,7 +16,10 @@ MotivoHandoffPessoaPresa = Literal[
     "nome_nao_confirmado",
     "rg_nao_encontrado",
     "sem_numero_processo",
-    "origem_processo_nao_suportada",
+    # #624 (substitui `origem_processo_nao_suportada`): o Verde achou o processo e ele é de outro sistema; o Verde
+    # recusou o número (400, 404, 422); o Verde não respondeu. Valores novos no contrato com a Tykhe.
+    "origem_outro_sistema",
+    "processo_nao_localizado",
     "dados_pessoa_nao_atendidos",
     "falha_cadastro",
     "assistido_nao_confirmado",
@@ -65,3 +68,6 @@ class PessoaPresaState(TypedDict, total=False):
     # #394, fora dos 27 de develop: quantas vezes o RG foi recusado pelo formato. Na 3ª, a conversa vai para o
     # atendimento humano. Interno: não vai para os metadados.
     recusasRgFormato: int | None
+    # #624, fora dos 27 de develop: quantas vezes o número do processo foi recusado pelo formato (não fecha 20
+    # dígitos). Na 2ª, o número segue ao Verde como digitado. Interno: não vai para os metadados.
+    recusasProcessoFormato: int | None

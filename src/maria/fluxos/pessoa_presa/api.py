@@ -60,7 +60,7 @@ MENSAGEM_HANDOFF_ORIGEM_NAO_SUPORTADA = (
 )
 # #341/#352 (decisão da Nicole, 2026-11-03): quando o Verde responde que não achou
 # o número (400, 404, 422), sem falar em origem nem em tipo de processo. O
-# `motivoHandoff` continua `origem_processo_nao_suportada`.
+# `motivoHandoff` é `processo_nao_localizado` (#624; antes, `origem_processo_nao_suportada`).
 MENSAGEM_HANDOFF_PROCESSO_NAO_LOCALIZADO = (
     "Não consegui localizar esse número de processo no sistema. Vou encaminhar seu atendimento pra equipe conferir com você."
 )

@@ -83,6 +83,14 @@ TEXTO_RG = "Qual o RG da pessoa presa? Pode escrever só os números ou com pont
 # #394 (decisão da Nicole, 2026-11-12): na 3ª recusa pelo formato, a conversa vai para o atendimento humano, com
 # `motivoHandoff: rg_formato_invalido`. A mensagem de recusa diz a tentativa e dá um exemplo fictício.
 LIMITE_RECUSAS_RG_FORMATO = 3
+# #624: o número do processo tem 20 dígitos (padrão CNJ). Se não fechar, a Maria pergunta uma vez de novo, sem consultar o
+# Verde; na 2ª vez o número segue como digitado e o Verde decide (o fallback é o atendimento humano).
+LIMITE_DIGITOS_PROCESSO = 20
+LIMITE_RECUSAS_PROCESSO_FORMATO = 2
+TEXTO_PROCESSO_INVALIDO = (
+    "Não consegui ler esse número de processo. Ele tem 20 números, como 0000000-00.0000.0.00.0000 (os pontos e o traço "
+    "são opcionais). Pode conferir e enviar de novo?"
+)
 TEXTO_PARENTESCO = "Qual seu parentesco com a pessoa presa?"
 
 PARENTESCOS_PERMITIDOS = [
@@ -127,6 +135,8 @@ _SO_DIGITOS_ASCII = re.compile(r"[0-9]+")
 # #343: o RG como aparece no documento ("12.345.678-9"). Ponto, traço (também
 # os do celular: ‐ ‑ – —) e espaços em qualquer posição saem antes de conferir
 # e de consultar o Verde.
+# #624: o que não é dígito 0-9 ASCII, para contar os 20 dígitos do número do processo.
+_NAO_DIGITO_ASCII = re.compile(r"[^0-9]")
 _PONTUACAO_RG = re.compile(f"[.\\-‐‑–—]|{_js.CLASSE_ESPACO_JS}")
 
 
@@ -178,14 +188,15 @@ def campos_de_log_do_fim(values: Mapping[str, Any]) -> dict[str, Any]:
     """#457: o porquê de cada atendimento humano, no `atendimento_finalizado`, só quando se aplica e **sem dado pessoal**:
     nunca o número do processo, o RG, o nome, a situação ou o regime, só o nome do critério.
 
-    - `origem_processo_nao_suportada`: `processoLocalizado` e, quando o Verde achou, `origemProcesso` (o sistema de
-      origem, como "PJe"); quando não achou, `statusVerdeProcesso` (400, 404 ou 422).
+    - `origem_outro_sistema` e `processo_nao_localizado` (#624; antes, `origem_processo_nao_suportada`):
+      `processoLocalizado` e, quando o Verde achou, `origemProcesso` (o sistema de origem, como "PJe"); quando não
+      achou, `statusVerdeProcesso` (400, 404 ou 422).
     - `dados_pessoa_nao_atendidos`: `criterioNaoAtendido` (`situacao` ou `regime`, o 1º que barrou) e
       `criterioSemDado` (o Verde não mandou esse campo).
     - `rg_nao_encontrado`: `digitosRg`, quantos dígitos tinha o último RG consultado."""
     motivo = values.get("motivoHandoff")
     campos: dict[str, Any] = {}
-    if motivo == "origem_processo_nao_suportada":
+    if motivo in ("origem_outro_sistema", "processo_nao_localizado"):
         processo = values.get("dadosProcesso")
         localizado = isinstance(processo, Mapping) and _js.verdadeiro(processo.get("encontrado"))
         campos["processoLocalizado"] = localizado
@@ -221,6 +232,17 @@ def rg_formato_valido(rg: Any) -> bool:
     não fosse só dígitos (`z.string().trim().regex(/^\\d+$/)`), e o RG com ponto
     e traço caía num laço de recusas."""
     return isinstance(rg, str) and _SO_DIGITOS_ASCII.fullmatch(limpar_rg(rg)) is not None
+
+
+def formatar_numero_cnj(numero: Any) -> str | None:
+    """#624: o número do processo no formato CNJ (`NNNNNNN-DD.AAAA.J.TR.OOOO`) que o Verde espera, a partir do que a
+    pessoa digitou (só dígitos, com pontos, traços ou espaços). `None` quando não fecham 20 dígitos."""
+    if not isinstance(numero, str):
+        return None
+    digitos = _NAO_DIGITO_ASCII.sub("", numero)
+    if len(digitos) != LIMITE_DIGITOS_PROCESSO:
+        return None
+    return f"{digitos[:7]}-{digitos[7:9]}.{digitos[9:13]}.{digitos[13]}.{digitos[14:16]}.{digitos[16:]}"
 
 
 def rg_veio_da_extracao(state: PessoaPresaState) -> bool:
@@ -308,8 +330,47 @@ async def preparar_pergunta_numero_processo(state: PessoaPresaState) -> Atualiza
     return dict(await preparar_pergunta("numeroProcesso", TEXTO_NUMERO_PROCESSO))
 
 
+def _repergunta_numero_processo(state: PessoaPresaState) -> bool:
+    """#624: o número foi recusado pelo formato e limpo; pergunta de novo, sem o bypass de `numeroProcesso` presente."""
+    return _js.coalesce(state.get("recusasProcessoFormato"), 0) > 0 and state.get("numeroProcesso") is None
+
+
+async def normalizar_numero_processo(state: PessoaPresaState) -> Atualizacao:
+    """#624: o Verde recusa com 400 o número que não está no formato CNJ, e a Maria pede "apenas os números". Com 20
+    dígitos, o número vai ao Verde formatado. Sem eles, conta a recusa (o log leva só quantos dígitos, nunca o número)."""
+    numero = state.get("numeroProcesso")
+    if not isinstance(numero, str):
+        return {}
+    formatado = formatar_numero_cnj(numero)
+    if formatado is not None:
+        return {"numeroProcesso": formatado}
+    recusas = _js.coalesce(state.get("recusasProcessoFormato"), 0) + 1
+    logger.info(
+        "Número de processo recusado pelo formato",
+        **contexto_atual(),
+        evento="processo_recusado_formato",
+        recusa=recusas,
+        digitos=len(_NAO_DIGITO_ASCII.sub("", numero)),
+    )
+    return {"recusasProcessoFormato": recusas}
+
+
+def depois_de_normalizar_numero_processo(state: PessoaPresaState) -> str:
+    recusas = _js.coalesce(state.get("recusasProcessoFormato"), 0)
+    numero = state.get("numeroProcesso")
+    if not isinstance(numero, str) or formatar_numero_cnj(numero) is not None:
+        return "consultar"
+    return "consultar" if recusas >= LIMITE_RECUSAS_PROCESSO_FORMATO else "perguntarDeNovo"
+
+
+async def preparar_pergunta_processo_invalido(state: PessoaPresaState) -> Atualizacao:
+    preparado = await preparar_pergunta("processoInvalido", TEXTO_PROCESSO_INVALIDO)
+    # Limpa o número recusado para o `pedirNumeroProcesso` perguntar de novo (como o RG).
+    return {**preparado, "numeroProcesso": None}
+
+
 async def pedir_numero_processo(state: PessoaPresaState) -> Atualizacao:
-    if "numeroProcesso" in state:
+    if "numeroProcesso" in state and not _repergunta_numero_processo(state):
         return {}
     resposta: str = interrupt({"pergunta": _js.coalesce(state.get("perguntaAtualTexto"), TEXTO_NUMERO_PROCESSO), "tipo": "texto"})
     return {"numeroProcesso": resposta}
@@ -616,15 +677,32 @@ async def concluir(state: PessoaPresaState) -> Atualizacao:
             gravar = {"dadosProcesso": dados_processo, "statusConsultaProcesso": status_processo}
             state = {**state, **gravar}  # type: ignore[typeddict-item]
     if _js.opt(_ler(state, "dadosProcesso"), "origem") != ORIGEM_PROCESSO_SUPORTADA:
-        # #341/#352: o motivo continua o mesmo (o contrato não muda); só a mensagem
-        # deixa de falar em origem quando o Verde respondeu que não achou o número.
-        nao_localizado = state.get("statusConsultaProcesso") in STATUS_PROCESSO_NAO_LOCALIZADO
-        return {
-            **gravar,
-            "statusFinal": "handoff_humano",
-            "motivoHandoff": "origem_processo_nao_suportada",
-            "mensagemFinal": MENSAGEM_HANDOFF_PROCESSO_NAO_LOCALIZADO if nao_localizado else MENSAGEM_HANDOFF_ORIGEM_NAO_SUPORTADA,
-        }
+        # #624 (antes, tudo era `origem_processo_nao_suportada`): três motivos, e o fallback é sempre o atendimento humano.
+        # #341/#352: as mensagens de antes se mantêm. Falha ou demora do Verde: sem `mensagemFinal`, a rota usa a
+        # mensagemHandoff do FluxoConfig, como no `falha_infra_verde` do RG.
+        if _js.opt(_ler(state, "dadosProcesso"), "encontrado") is _js.AUSENTE:
+            # Sem consulta (a pergunta do número foi pulada): não há número para conferir.
+            return {
+                **gravar,
+                "statusFinal": "handoff_humano",
+                "motivoHandoff": "sem_numero_processo",
+                "mensagemFinal": MENSAGEM_HANDOFF_SEM_NUMERO_PROCESSO,
+            }
+        if _js.verdadeiro(_js.opt(_ler(state, "dadosProcesso"), "encontrado")):
+            return {
+                **gravar,
+                "statusFinal": "handoff_humano",
+                "motivoHandoff": "origem_outro_sistema",
+                "mensagemFinal": MENSAGEM_HANDOFF_ORIGEM_NAO_SUPORTADA,
+            }
+        if state.get("statusConsultaProcesso") in STATUS_PROCESSO_NAO_LOCALIZADO:
+            return {
+                **gravar,
+                "statusFinal": "handoff_humano",
+                "motivoHandoff": "processo_nao_localizado",
+                "mensagemFinal": MENSAGEM_HANDOFF_PROCESSO_NAO_LOCALIZADO,
+            }
+        return {**gravar, "statusFinal": "handoff_humano", "motivoHandoff": "falha_infra_verde"}
     if not await processo_e_do_rg(state):
         # #558 (decisão do Icaro, 2026-11-26): o assistido não é avisado do motivo. Sem mensagemFinal: a rota usa a
         # mensagemHandoff do FluxoConfig, a mesma dos outros encaminhamentos.
@@ -696,6 +774,8 @@ _construtor.add_node("prepararPerguntaTemProcesso", preparar_pergunta_tem_proces
 _construtor.add_node("pedirTemProcesso", pedir_tem_processo)
 _construtor.add_node("prepararPerguntaNumeroProcesso", preparar_pergunta_numero_processo)
 _construtor.add_node("pedirNumeroProcesso", pedir_numero_processo)
+_construtor.add_node("normalizarNumeroProcesso", normalizar_numero_processo)
+_construtor.add_node("prepararPerguntaProcessoInvalido", preparar_pergunta_processo_invalido)
 _construtor.add_node("consultarProcesso", consultar_processo)
 _construtor.add_node("prepararPerguntaRg", preparar_pergunta_rg)
 _construtor.add_node("pedirRg", pedir_rg)
@@ -726,7 +806,13 @@ _construtor.add_conditional_edges(
     "pedirTemProcesso", depois_de_tem_processo, {"pedirNumeroProcesso": "prepararPerguntaNumeroProcesso", "pedirRg": "prepararPerguntaRg"}
 )
 _construtor.add_edge("prepararPerguntaNumeroProcesso", "pedirNumeroProcesso")
-_construtor.add_edge("pedirNumeroProcesso", "consultarProcesso")
+_construtor.add_edge("pedirNumeroProcesso", "normalizarNumeroProcesso")
+_construtor.add_conditional_edges(
+    "normalizarNumeroProcesso",
+    depois_de_normalizar_numero_processo,
+    {"consultar": "consultarProcesso", "perguntarDeNovo": "prepararPerguntaProcessoInvalido"},
+)
+_construtor.add_edge("prepararPerguntaProcessoInvalido", "pedirNumeroProcesso")
 _construtor.add_edge("consultarProcesso", "prepararPerguntaRg")
 _construtor.add_edge("prepararPerguntaRg", "pedirRg")
 _construtor.add_conditional_edges("pedirRg", depois_de_pedir_rg, {"valido": "consultarApenado", "invalido": "recusarRg"})
