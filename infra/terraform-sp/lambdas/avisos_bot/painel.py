@@ -43,8 +43,12 @@ def _numero(n: int) -> str:
     return f"{n:,}".replace(",", ".")
 
 
+ROTULOS = {"handoff_humano": "atendimento humano"}
+
+
 def _nome(chave: str) -> str:
-    return chave.replace("_", " ")
+    """Rótulo exibido de um valor interno da API (o valor em si não muda)."""
+    return ROTULOS.get(chave) or chave.replace("_", " ")
 
 
 def _pares(contagens: Any) -> list[tuple[str, int]]:
