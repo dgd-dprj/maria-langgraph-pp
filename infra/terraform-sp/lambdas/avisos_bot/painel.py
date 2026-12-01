@@ -43,8 +43,12 @@ def _numero(n: int) -> str:
     return f"{n:,}".replace(",", ".")
 
 
+ROTULOS = {"handoff_humano": "atendimento humano"}
+
+
 def _nome(chave: str) -> str:
-    return chave.replace("_", " ")
+    """Rótulo exibido de um valor interno da API (o valor em si não muda)."""
+    return ROTULOS.get(chave) or chave.replace("_", " ")
 
 
 def _pares(contagens: Any) -> list[tuple[str, int]]:
@@ -81,7 +85,6 @@ def _bloco_de_barras(
     desenho: ImageDraw.ImageDraw, topo: int, titulo: str, pares: list[tuple[str, int]], vazio: str, cor: str | None = None
 ) -> int:
     """Um cartão largo com uma barra horizontal por linha; devolve a base do cartão."""
-    pares = pares[:6]
     altura = 64 + 34 * max(len(pares), 1)
     caixa = (MARGEM, topo, LARGURA - MARGEM, topo + altura)
     desenho.rounded_rectangle(caixa, radius=10, fill=FUNDO, outline=BORDA)
@@ -118,7 +121,13 @@ def desenhar(
 ) -> bytes:
     """O PNG do painel. `dados` e `anterior` são corpos de `/status/hoje` (com `?dia=`, `?mes=` ou sem parâmetro)."""
     total = dados["total"] if dados.get("ok") is True and isinstance(dados.get("total"), int) else None
-    imagem = Image.new("RGB", (LARGURA, 1600), FUNDO)
+    tykhe_dados = dados.get("voltaramParaTykhe") if isinstance(dados.get("voltaramParaTykhe"), dict) else {}
+    erros_dados = dados.get("errosDoSistema") if isinstance(dados.get("errosDoSistema"), dict) else {}
+    linhas = [len(_pares(dados.get(c))) for c in ("porFluxo", "porSituacao", "porDestino", "handoffPorMotivo")]
+    linhas += [len(_pares(erros_dados.get("porMotivo"))), len(_pares(tykhe_dados.get("porTipoCaso")))]
+    # todas as linhas de todas as seções cabem: nenhuma contagem fica de fora do painel
+    altura_total = 140 + 112 + 24 + sum(64 + 34 * max(n, 1) + 16 for n in linhas) + 80
+    imagem = Image.new("RGB", (LARGURA, max(1600, altura_total)), FUNDO)
     d = ImageDraw.Draw(imagem)
     d.text((MARGEM, 34), "Visor Maria", font=_fonte(14, 600), fill=BOM)
     d.text((MARGEM, 54), titulo, font=_fonte(32, 700), fill=TEXTO)

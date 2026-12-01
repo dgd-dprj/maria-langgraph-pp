@@ -118,3 +118,25 @@ Pontos abertos: o Verde de produção aceitar o IP de saída 18.228.145.80; o ap
 
 ### Esteira da produção em São Paulo (#509, só mesclar no corte)
 O `deploy-prod.yml` publica `latest` no ECR de `sa-east-1` e redeploya `api-prod-sp` (só se `desiredCount > 0`), e o `verificar-token-verde.yml` renova o token do prod no segredo de São Paulo. **Mesclar só no corte** (banco migrado e origem do CloudFront trocada): enquanto a Tykhe estiver na Virgínia, um push em `main` não atualizaria a produção de lá. Antes de ir para `main`, conferir `desired_count` do `api-prod-sp` maior que 0 e os segredos de prod preenchidos.
+
+## Bastion por SSM para consultar o banco (#622, `bastion.tf`)
+
+Desligado por padrão (`bastion_enabled = false`): o `plan` sem `-var` dá `No changes`. Ligado, cria uma `t4g.nano` na subnet privada, sem IP público, sem porta 22 e sem entrada de rede; o acesso é só por SSM Session Manager, com port forwarding até o RDS Proxy (o RDS continua aceitando só o Proxy). O SG do Proxy passa a aceitar também o SG do bastion. Apply sempre manual, com `-target` e OK escrito do Ícaro. Precisa do `session-manager-plugin` e de `ssm:StartSession` na credencial de quem consulta.
+
+```bash
+cd infra/terraform-sp
+ALVOS="-target=aws_instance.bastion -target=aws_iam_role_policy_attachment.bastion_ssm -target=aws_security_group.rds_proxy"
+terraform plan  -var bastion_enabled=true $ALVOS -out=bastion.tfplan   # ligar
+terraform apply bastion.tfplan
+# túnel (deixe aberto num terminal)
+aws ssm start-session --region sa-east-1 --target "$(terraform output -raw bastion_instance_id)" \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters "host=$(terraform output -raw rds_proxy_endpoint),portNumber=5432,localPortNumber=15432"
+# consulta (outro terminal; a senha não aparece na tela)
+S=$(aws secretsmanager get-secret-value --region sa-east-1 --secret-id maria-chat-sp/db --query SecretString --output text)
+PGPASSWORD=$(jq -r .password <<<"$S") psql "host=127.0.0.1 port=15432 dbname=maria_langgraph_pp user=$(jq -r .username <<<"$S") sslmode=require" -f consulta.sql
+# desligar
+terraform apply -var bastion_enabled=false $ALVOS
+```
+
+Uso combinado: só leitura (a conta é a mestre do RDS). Custo ligado: ~US$ 3/mês; desligado, zero.

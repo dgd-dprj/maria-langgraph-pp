@@ -85,12 +85,16 @@ def montar_resposta(producao_ok: bool, dependencias: Any, agora: datetime) -> st
     return "\n".join(linhas)
 
 
+# o painel (painel.py) não é importado aqui: o Pillow é opcional; por isso o mapa se repete lá
+ROTULOS = {"handoff_humano": "atendimento humano"}
+
+
 def _lista(contagens: Any) -> str:
     """{"a": 3, "b": 1} vira "a 3 · b 1", do maior para o menor; vazio vira "nenhum"."""
     if not isinstance(contagens, dict) or not contagens:
         return "nenhum"
     pares = sorted(((str(k), v) for k, v in contagens.items() if isinstance(v, int)), key=lambda par: (-par[1], par[0]))
-    return " · ".join(f"{nome.replace('_', ' ')} {n}" for nome, n in pares) or "nenhum"
+    return " · ".join(f"{ROTULOS.get(nome) or nome.replace('_', ' ')} {n}" for nome, n in pares) or "nenhum"
 
 
 def montar_parcial(dados: Any, agora: datetime, dentro_do_status: bool = False) -> str:

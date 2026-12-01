@@ -398,8 +398,9 @@ async def consultar_processo_com_status(numero: str) -> tuple[DadosProcesso, int
     if not VERDE_JWT_TOKEN:
         logger.warn(MENSAGEM_MOCK, **contexto_atual())
         # Issue #51: só origem "SEEU" é resolvida pelo bot.
-        if numero == "000000000":
-            return {"encontrado": False}, None
+        # #624: o Verde real responde 404 a um número que não acha; o mock também.
+        if numero in ("000000000", "0000000-00.0000.0.00.0001"):
+            return {"encontrado": False}, 404
         if numero == "0000000-00.0000.0.00.0000":
             return {"encontrado": True, "id": 999999, "origem": "e-Proc (mock)", "nomeAssunto": "Processo de Teste (mock)"}, None
         return {"encontrado": True, "id": 999999, "origem": "SEEU", "nomeAssunto": "Processo de Teste (mock)"}, None
