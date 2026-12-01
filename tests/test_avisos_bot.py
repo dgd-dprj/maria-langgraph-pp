@@ -266,3 +266,8 @@ def test_painel_mostra_todos_os_motivos_sem_cortar_nos_seis_maiores(bot: Any) ->
 
     png = painel.desenhar({**PARCIAL, "handoffPorMotivo": motivos}, "Resumo", "teste")
     assert png.startswith(b"\x89PNG")
+
+
+def test_texto_mostra_atendimento_humano_no_lugar_de_handoff_humano(bot: Any) -> None:
+    texto = bot.montar_parcial(PARCIAL, AGORA)
+    assert "atendimento humano 8" in texto and "handoff humano" not in texto
