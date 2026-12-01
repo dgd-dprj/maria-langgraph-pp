@@ -252,3 +252,17 @@ def test_o_telegram_recebe_disable_notification_no_texto_e_na_foto(monkeypatch: 
     assert [json.loads(p.data)["disable_notification"] for p in pedidos[:2]] == [True, False]
     assert b'name="disable_notification"\r\n\r\ntrue' in pedidos[2].data
     assert b'name="disable_notification"\r\n\r\nfalse' in pedidos[3].data
+
+
+def test_painel_mostra_todos_os_motivos_sem_cortar_nos_seis_maiores(bot: Any) -> None:
+    """Em 30/11 o gráfico cortava em 6 e a soma do cartão (145) não batia com as barras (134)."""
+    import painel  # type: ignore[import-not-found]  # fica no pacote da Lambda (syspath da fixture)
+    from PIL import Image, ImageDraw
+
+    motivos = {f"motivo_{i}": i + 1 for i in range(9)}
+    imagem = Image.new("RGB", (1000, 1000))
+    base = painel._bloco_de_barras(ImageDraw.Draw(imagem), 0, "Motivos", painel._pares(motivos), "Nenhum.")
+    assert base == 64 + 34 * 9  # uma linha por motivo, nenhuma de fora
+
+    png = painel.desenhar({**PARCIAL, "handoffPorMotivo": motivos}, "Resumo", "teste")
+    assert png.startswith(b"\x89PNG")
