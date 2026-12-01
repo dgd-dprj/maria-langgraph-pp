@@ -82,7 +82,7 @@ async def test_verde_que_nao_acha_o_processo_continua_indo_ao_humano_com_a_mesma
     await f.iniciar()
     await f.responder("true", NUMERO)
     r = await f.responder(*DEPOIS_DO_NUMERO)
-    assert r["motivoHandoff"] == "origem_processo_nao_suportada"
+    assert r["motivoHandoff"] == "processo_nao_localizado"
     assert r["mensagemFinal"] == MENSAGEM_HANDOFF_PROCESSO_NAO_LOCALIZADO
     assert r["statusConsultaProcesso"] == status
 
@@ -95,7 +95,7 @@ async def test_verde_fora_do_ar_no_processo_vai_ao_humano(verde_real: Transporte
     await f.iniciar()
     await f.responder("true", NUMERO)
     r = await f.responder(*DEPOIS_DO_NUMERO)
-    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "origem_processo_nao_suportada")
+    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "falha_infra_verde")
 
 
 async def test_erro_inesperado_na_consulta_em_segundo_plano_vai_ao_humano(
@@ -111,7 +111,7 @@ async def test_erro_inesperado_na_consulta_em_segundo_plano_vai_ao_humano(
     r = await f.responder("true", NUMERO)
     assert re.search("RG da pessoa presa", texto(r)), "o erro não derruba a conversa"
     r = await f.responder(*DEPOIS_DO_NUMERO)
-    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "origem_processo_nao_suportada")
+    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "falha_infra_verde")
 
 
 async def test_verde_que_nao_responde_no_prazo_vai_ao_humano_sem_travar(
@@ -123,7 +123,7 @@ async def test_verde_que_nao_responde_no_prazo_vai_ao_humano_sem_travar(
     await f.iniciar()
     await f.responder("true", NUMERO)
     r = await asyncio.wait_for(f.responder(*DEPOIS_DO_NUMERO), timeout=5)
-    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "origem_processo_nao_suportada")
+    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "falha_infra_verde")
     assert r["dadosProcesso"] == {"encontrado": False}
 
 

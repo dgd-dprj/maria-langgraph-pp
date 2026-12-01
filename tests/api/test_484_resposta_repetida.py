@@ -90,7 +90,8 @@ async def test_resposta_rapida_repetida_de_proposito_e_lida_normalmente(cliente:
     primeira = await _responder(cliente, auth, chat_id, "true")
     segunda = await _responder(cliente, auth, chat_id, "true")
     assert segunda.json() != primeira.json()
-    assert re.search("RG da pessoa presa", segunda.json()["resposta"])
+    # #624: o "true" repetido é lido como número de processo, que não fecha 20 dígitos: a Maria pergunta de novo.
+    assert re.search("Não consegui ler esse número de processo", segunda.json()["resposta"])
 
 
 async def test_mesma_resposta_depois_da_janela_e_lida_normalmente(
