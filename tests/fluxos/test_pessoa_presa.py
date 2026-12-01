@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from maria.fluxos.pessoa_presa.graph import obter_grafo
+from maria.fluxos.pessoa_presa.graph import formatar_numero_cnj, obter_grafo
 from tests.fluxos.conftest import Fluxo, pergunta, texto
 
 
@@ -103,16 +103,16 @@ async def test_fluxo_completo_processo_de_origem_nao_suportada_handoff_issue_51(
     assert re.search("parentesco", texto(r_confirma))
     r_final = await f.responder("amigo")
     assert r_final["statusFinal"] == "handoff_humano"
-    assert r_final["motivoHandoff"] == "origem_processo_nao_suportada"
+    assert r_final["motivoHandoff"] == "origem_outro_sistema"
     assert re.search("origem", r_final["mensagemFinal"], re.IGNORECASE)
 
 
-async def test_fluxo_completo_processo_nao_encontrado_mesmo_motivo_de_origem() -> None:
+async def test_fluxo_completo_processo_nao_encontrado_motivo_proprio() -> None:
     f = _fluxo()
     await f.iniciar()
-    r_final = await f.responder("true", "000000000", "11111111111", "true", "amigo")
+    r_final = await f.responder("true", "0000000-00.0000.0.00.0001", "11111111111", "true", "amigo")
     assert r_final["statusFinal"] == "handoff_humano"
-    assert r_final["motivoHandoff"] == "origem_processo_nao_suportada"
+    assert r_final["motivoHandoff"] == "processo_nao_localizado"
 
 
 @pytest.mark.parametrize(
@@ -770,3 +770,49 @@ async def test_558_o_log_nao_leva_numero_do_processo_nem_rg(monkeypatch: pytest.
     assert "processo_nao_vinculado_ao_rg" in saida
     assert "0000088-95.2026.8.19.0010" not in saida and "00000889520268190010" not in saida
     assert "11111111111" not in saida.replace("11111111111111111111", "")
+
+
+# ---- #624: o número do processo vai ao Verde no formato CNJ; se não fechar 20 dígitos, uma nova pergunta ----
+
+
+@pytest.mark.parametrize(
+    ("digitado", "esperado"),
+    [
+        ("00000889520268190010", "0000088-95.2026.8.19.0010"),
+        ("0000088-95.2026.8.19.0010", "0000088-95.2026.8.19.0010"),
+        (" 0000088 95 2026 8 19 0010 ", "0000088-95.2026.8.19.0010"),
+        ("Processo 0000088-95.2026.8.19.0010.", "0000088-95.2026.8.19.0010"),
+        ("123456", None),
+        ("0000088-95.2026.8.19.001", None),
+        (None, None),
+    ],
+)
+def test_624_formatar_numero_cnj(digitado: str | None, esperado: str | None) -> None:
+    assert formatar_numero_cnj(digitado) == esperado
+
+
+async def test_624_numero_sem_pontuacao_vai_ao_verde_formatado() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    await f.responder("true", "00000889520268190010")
+    assert (await f.estado())["numeroProcesso"] == "0000088-95.2026.8.19.0010"
+
+
+async def test_624_numero_incompleto_pergunta_de_novo_uma_vez() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("true", "123456")
+    assert "Não consegui ler esse número de processo" in texto(r)
+    assert (await f.estado())["numeroProcesso"] is None
+    r = await f.responder("00000889520268190010")
+    assert re.search("RG da pessoa presa", texto(r))
+    assert (await f.estado())["numeroProcesso"] == "0000088-95.2026.8.19.0010"
+
+
+async def test_624_segundo_numero_incompleto_segue_como_digitado_e_o_verde_decide() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    await f.responder("true", "123456")
+    r = await f.responder("654321")
+    assert re.search("RG da pessoa presa", texto(r)), "só uma nova pergunta; depois segue (o fallback é o humano)"
+    assert (await f.estado())["numeroProcesso"] == "654321"

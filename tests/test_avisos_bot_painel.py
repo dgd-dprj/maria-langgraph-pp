@@ -65,3 +65,8 @@ def test_variacao_contra_o_periodo_anterior(painel: Any) -> None:
 def test_a_fonte_do_visor_vem_no_pacote(painel: Any) -> None:
     for peso in (400, 600, 700):
         assert (painel.PASTA_DAS_FONTES / f"Archivo-{peso}.ttf").is_file()
+
+
+def test_o_rotulo_da_situacao_e_atendimento_humano(painel: Any) -> None:
+    assert painel._nome("handoff_humano") == "atendimento humano"
+    assert painel._nome("em_andamento") == "em andamento"
