@@ -32,7 +32,6 @@ import httpx
 from maria.integracoes.cliente_http import obter_cliente_http
 from maria.shared import _js
 from maria.shared._js import AUSENTE
-from maria.shared.avisos_equipe import avisar_normalizado, avisar_problema
 from maria.shared.contexto import contexto_atual
 from maria.shared.logger import logger
 from maria.shared.types import (
@@ -143,19 +142,6 @@ def _log_http_nao_ok(chamada: str, status: int, duracao_ms: int, **extra: Any) -
     )
 
 
-TIPO_AVISO_VERDE = "verde_fora"
-
-
-def _avisar_verde_fora(chamada: str, status: str) -> None:
-    """#579: aviso da equipe (só produção, no máximo 1 a cada 30 min). Só a chamada e o status, nunca dado do assistido."""
-    avisar_problema(
-        TIPO_AVISO_VERDE,
-        "Verde fora do ar",
-        "As tentativas de falar com o Verde falharam (401, 403, 5xx ou sem resposta) e os atendimentos vão ao humano.",
-        {"Chamada": chamada, "Resposta": status},
-    )
-
-
 @dataclass
 class ResultadoChamadaVerde:
     """`{ok: true, res}` ou `{ok: false, res?, falhaInfra}` de develop."""
@@ -175,7 +161,6 @@ async def chamar_verde_com_retry(chamada: str, montar_requisicao: Callable[[], A
             res = await montar_requisicao()
             duracao_ms = _agora_ms() - inicio
             if res.is_success:
-                avisar_normalizado(TIPO_AVISO_VERDE, "Verde voltou ao normal", "Uma chamada ao Verde deu certo depois da falha avisada.")
                 return ResultadoChamadaVerde(ok=True, res=res)
             if not _eh_auth_ou_infra(res.status_code):
                 _log_http_nao_ok(chamada, res.status_code, duracao_ms)
@@ -184,7 +169,6 @@ async def chamar_verde_com_retry(chamada: str, montar_requisicao: Callable[[], A
                 chamada, res.status_code, duracao_ms, tentativa=tentativa, tentativasRestantes=TENTATIVAS_RETRY_VERDE - tentativa
             )
             if tentativa == TENTATIVAS_RETRY_VERDE:
-                _avisar_verde_fora(chamada, str(res.status_code))
                 return ResultadoChamadaVerde(ok=False, res=res, falha_infra=True)
             await res.aclose()
             if res.status_code == 401:
@@ -203,7 +187,6 @@ async def chamar_verde_com_retry(chamada: str, montar_requisicao: Callable[[], A
                 tipoErro="auth_ou_infra",
             )
             if tentativa == TENTATIVAS_RETRY_VERDE:
-                _avisar_verde_fora(chamada, "sem resposta")
                 return ResultadoChamadaVerde(ok=False, falha_infra=True)
     return ResultadoChamadaVerde(ok=False, falha_infra=True)  # inalcançável, como em develop
 

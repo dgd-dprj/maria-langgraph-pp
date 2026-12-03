@@ -94,7 +94,7 @@ output "avisos_topic_arn" {
   description = "ARN do tópico de avisos da equipe (variável de repositório AVISOS_TOPIC_ARN do GitHub)."
 }
 
-# #579: a Maria de produção publica no tópico (Verde fora e handoff por erro). Só a task role de produção.
+# #579: a Maria de produção publica no tópico (handoff por erro). Só a task role de produção.
 data "aws_iam_policy_document" "avisos_publicar_prod" {
   statement {
     actions   = ["sns:Publish"]
