@@ -194,6 +194,8 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             tokensGastosTotal=tokens_rodada,
             rodada=rodada,
             **({} if etapa is AUSENTE else {"etapa": etapa}),
+            # #633: a pergunta pronta do relato vago, sem IA. Só o motivo, nunca a mensagem.
+            **({"perguntaPronta": resultado["perguntaPronta"]} if resultado.get("perguntaPronta") else {}),
         )
         return Resposta(
             200,
@@ -235,6 +237,7 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             tokensGastosTotal=tokens_rodada,
             rodada=rodada,
             **no_log_pendentes,
+            **({"relatoVago": resultado["relatoVago"]} if resultado.get("relatoVago") else {}),
         )
         await registrar_redirecionamento("outros")
         return Resposta(200, _com_pendentes(_resposta_redirecionada(chat_id, tipo_tykhe_por_caso("outros"), tokens_conversa), pendentes))
@@ -255,6 +258,8 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             **no_log_pendentes,
             # #553: o atalho por palavra decidiu, sem IA. Só o motivo, nunca a mensagem.
             **({"atalho": resultado["atalho"]} if resultado.get("atalho") else {}),
+            # #633: a conversa começou com um relato vago (o motivo da pergunta pronta).
+            **({"relatoVago": resultado["relatoVago"]} if resultado.get("relatoVago") else {}),
         )
         await registrar_redirecionamento(tipo.tipo_caso)
         return Resposta(200, _com_pendentes(_resposta_redirecionada(chat_id, tipo, tokens_conversa), pendentes))
@@ -282,6 +287,8 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
         **no_log_pendentes,
         # #553: o atalho por palavra decidiu, sem IA. Só o motivo, nunca a mensagem.
         **({"atalho": resultado["atalho"]} if resultado.get("atalho") else {}),
+        # #633: a conversa começou com um relato vago (o motivo da pergunta pronta).
+        **({"relatoVago": resultado["relatoVago"]} if resultado.get("relatoVago") else {}),
     )
     # O gasto da triagem vira o ponto de partida do acumulador do fluxo (#35).
     # #442: os dados da 1ª chamada, com o que vier nesta por cima (a Tykhe pode mandar de novo).
