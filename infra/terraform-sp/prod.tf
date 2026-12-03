@@ -143,7 +143,7 @@ resource "aws_ecs_task_definition" "api_prod" {
       # fluxos em teste (maria/fluxos/__init__.py), e a produção nunca pode herdá-lo. Um teste confere este valor.
       { name = "MARIA_AMBIENTE", value = "producao" },
       { name = "VERDE_SEGREDO_ID", value = aws_secretsmanager_secret.app_prod.arn },
-      # #579: tópico de avisos da equipe (Verde fora e handoff por erro). Só a produção avisa; o release não tem a variável.
+      # #579: tópico de avisos da equipe (handoff por erro). Só a produção avisa; o release não tem a variável.
       { name = "AVISOS_TOPIC_ARN", value = aws_sns_topic.avisos.arn },
     ]
     secrets = concat([
