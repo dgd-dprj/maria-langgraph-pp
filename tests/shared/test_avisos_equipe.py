@@ -22,7 +22,6 @@ def producao(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
     monkeypatch.setattr(av, "_enviar_em_segundo_plano", lambda mensagem, _publicar: publicadas.append(mensagem))
     for estado in (av._ultimo_aviso, av._suprimidos):
         estado.clear()
-    av._em_falha.clear()
     av._versoes_avisadas = 0
     yield publicadas
 
@@ -45,14 +44,6 @@ def test_um_aviso_a_cada_30_minutos_por_tipo_e_a_contagem_no_seguinte(producao: 
     assert len(producao) == 3
     assert producao[2]["dados"]["Ocorrências desde o último aviso"] == "2"
     assert producao[0]["severidade"] == "erro" and producao[0]["dados"] == {"Chamada": "apenado"}
-
-
-def test_voltou_ao_normal_so_depois_de_um_aviso_e_uma_unica_vez(producao: list[dict[str, Any]]) -> None:
-    assert not av.avisar_normalizado("verde_fora", "Verde voltou ao normal", "x")
-    av.avisar_problema("verde_fora", "Verde fora do ar", "x", agora=1.0)
-    assert av.avisar_normalizado("verde_fora", "Verde voltou ao normal", "x")
-    assert not av.avisar_normalizado("verde_fora", "Verde voltou ao normal", "x")
-    assert [m["severidade"] for m in producao] == ["erro", "info"]
 
 
 @pytest.mark.parametrize("motivo", ["erro_interno", "falha_cadastro", "falha_encaminhamento", "falha_envio_email"])
