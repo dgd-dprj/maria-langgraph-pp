@@ -742,7 +742,7 @@ def _extrair_texto_pdf_nativo(dados_pdf: bytes) -> str:
     cmap = _extrair_cmap_pdf(streams)
     linhas_totais: list[str] = []
     token_re = re.compile(
-        rb"(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|\[(?:\\.|[^\[\]])*\]\s*TJ|-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+T[dD]|T\*|'|\"|Tj)",
+        rb"(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|\[(?:\\.|[^\\[\]])*\]\s*TJ|-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+T[dD]|T\*|'|\"|Tj)",
         flags=re.DOTALL,
     )
     interno_tj_re = re.compile(rb"(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|-?\d+(?:\.\d+)?)", flags=re.DOTALL)
