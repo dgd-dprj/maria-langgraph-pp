@@ -272,3 +272,38 @@ async def test_postgres_historico_em_ordem_com_texto_rotulo_e_texto_apagado(
     assert await conversa_db.apagar_textos_expirados(datetime.now(UTC) + timedelta(days=31)) == 3
     sem_texto = await conversa_db.ler_historico("pg-h")
     assert sem_texto is not None and [m.texto for m in sem_texto] == [None, None, None] and len(sem_texto) == 3
+
+
+async def test_mesma_mensagem_sem_resposta_no_meio_nao_duplica_mas_com_resposta_sim(memoria: None, chave: str) -> None:
+    primeira = await conversa_db.registrar_rodada("d1", "relato", None, None)  # a Maria falhou
+    assert primeira is not None and primeira.id_assistido is not None and primeira.id_maria is None
+    repetida = await conversa_db.registrar_rodada("d1", "relato", "resposta", "fluxo-a")
+    assert repetida is not None and repetida.id_assistido == primeira.id_assistido and repetida.turno == primeira.turno
+    # "sim" repetido de propósito, com a Maria respondendo entre os dois, são duas mensagens
+    await conversa_db.registrar_rodada("d1", "sim", "pergunta 2", None)
+    segundo = await conversa_db.registrar_rodada("d1", "sim", "pergunta 3", None)
+    assert segundo is not None
+    historico = await conversa_db.ler_historico("d1")
+    assert historico is not None
+    assert [(m.seq, m.autor, m.turno) for m in historico] == [
+        (1, "assistido", 1),
+        (2, "maria", 1),
+        (3, "assistido", 2),
+        (4, "maria", 2),
+        (5, "assistido", 3),
+        (6, "maria", 3),
+    ]
+
+
+@pytest.mark.postgres
+async def test_postgres_repeticao_depois_de_falha_reaproveita_a_mensagem(
+    banco_de_negocio: psycopg.AsyncConnection[tuple[object, ...]], chave: str
+) -> None:
+    primeira = await conversa_db.registrar_rodada("pg-d", "relato", None, None)
+    repetida = await conversa_db.registrar_rodada("pg-d", "relato", "resposta", None)
+    assert primeira is not None and repetida is not None and repetida.id_assistido == primeira.id_assistido
+    again = await conversa_db.registrar_rodada("pg-d", "relato", None, None)  # falha de novo, depois de a Maria responder
+    assert again is not None and again.id_assistido != primeira.id_assistido, "com a Maria no meio, é outra mensagem"
+    historico = await conversa_db.ler_historico("pg-d")
+    assert historico is not None
+    assert [(m.seq, m.autor, m.turno) for m in historico] == [(1, "assistido", 1), (2, "maria", 1), (3, "assistido", 2)]
