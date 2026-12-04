@@ -15,6 +15,7 @@ from psycopg import sql
 from psycopg.rows import TupleRow
 
 from maria.shared.atendimentos_db import fechar_atendimentos_store
+from maria.shared.conversa_db import fechar_conversa_store
 from maria.shared.embeddings_fluxos import fechar_busca_fluxos
 from maria.shared.fluxos_planejados_db import fechar_fluxos_planejados_store
 from maria.shared.pendentes_db import fechar_pendentes_store
@@ -31,6 +32,11 @@ TABELAS_DE_NEGOCIO = (
     "fluxo_embeddings",
     "assuntos_pendentes",
     "redirecionamentos_tykhe",
+    # #649: as tabelas da conversa (as views caem junto, por CASCADE).
+    "mensagens_rotulos",
+    "mensagens_texto",
+    "mensagens",
+    "conversas",
 )
 
 
@@ -41,6 +47,7 @@ async def _fechar_todas() -> None:
     await fechar_busca_fluxos()
     await fechar_pendentes_store()
     await fechar_redirecionamentos()
+    await fechar_conversa_store()
 
 
 @pytest.fixture
@@ -58,5 +65,5 @@ async def banco_de_negocio(stores_limpas: None) -> AsyncIterator[psycopg.AsyncCo
         pytest.fail("os testes postgres precisam de DATABASE_URL (no CI, o serviço Postgres)")
     async with await psycopg.AsyncConnection.connect(url, autocommit=True) as conexao:
         for tabela in TABELAS_DE_NEGOCIO:
-            await conexao.execute(sql.SQL("DROP TABLE IF EXISTS public.{}").format(sql.Identifier(tabela)))
+            await conexao.execute(sql.SQL("DROP TABLE IF EXISTS public.{} CASCADE").format(sql.Identifier(tabela)))
         yield conexao

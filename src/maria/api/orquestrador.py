@@ -20,6 +20,7 @@ from langgraph.types import Command
 
 from maria.api import esquemas
 from maria.api.atendimentos import criar_atendimento, extrair_interrupt, normalizar_cpf_conhecido
+from maria.api.conversa import registrando_conversa
 from maria.api.dados_conhecidos import sem_campos_internos
 from maria.api.pipeline import Contexto, Resposta, Rota
 from maria.fluxos import buscar_fluxo, fluxo_em_teste_liga
@@ -121,6 +122,7 @@ async def _retomar(grafo: Any, resposta: str, config: Any) -> dict[str, Any]:
     return resultado
 
 
+@registrando_conversa("mensagem", "resposta")
 async def _post_orquestrador(ctx: Contexto) -> Resposta:
     corpo: dict[str, Any] = ctx.corpo
     recusa = normalizar_cpf_conhecido(corpo, ctx.log)
@@ -459,6 +461,7 @@ def _com_cpf(pendentes: list[AssuntoPendente], cpf: str | None) -> list[AssuntoP
     return [{**p, "dadosConhecidos": {"cpf": cpf, **p.get("dadosConhecidos", {})}} if "flowId" in p else p for p in pendentes]
 
 
+@registrando_conversa("resposta")
 async def _post_proximo_assunto(ctx: Contexto) -> Resposta:
     """#450 (multi-fluxo, fase 1b, só no release): abre um assunto pendente, com o `chatId` gerado pela Maria
     (`<chatId>-assunto-N`).
@@ -552,6 +555,7 @@ def _resposta_assunto_novo(chat_id: str, *, sem_abertos: bool) -> dict[str, Any]
     }
 
 
+@registrando_conversa()
 async def _post_assuntos_em_aberto(ctx: Contexto) -> Resposta:
     """#450 (2026-11-11, só no release): a lista dos assuntos em aberto da pessoa, quando ela toca em "Ver os
     assuntos em aberto" no fim de um assunto. Sem nenhum, pede o que ela precisa."""
