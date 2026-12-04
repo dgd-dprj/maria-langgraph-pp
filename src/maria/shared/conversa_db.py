@@ -48,6 +48,7 @@ EMOCOES: tuple[Emocao, ...] = ("normal", "triste", "ansioso", "irritado", "vulne
 VIOLENCIAS: tuple[Violencia, ...] = ("nenhuma", "possivel", "relata")
 
 # Se o banco não responde em tantos segundos, a gravação desiste (e o atendimento nem sente: roda em segundo plano).
+PRAZO_DA_LEITURA_S = 10.0
 PRAZO_DA_GRAVACAO_S = 5.0
 # Depois de uma falha ao criar o esquema, só tenta de novo depois deste tempo, para não bater no banco a cada mensagem.
 ESPERA_APOS_FALHA_S = 60.0
@@ -129,7 +130,31 @@ class MensagemRegistrada:
     id_maria: int | None
 
 
+@dataclass(frozen=True)
+class RotuloLido:
+    emocao: str
+    violencia: str
+    modelo: str
+    versao_prompt: str
+    criado_em: datetime | None = None
+
+
+@dataclass(frozen=True)
+class MensagemLida:
+    """Uma mensagem do histórico. `texto` é `None` quando não há texto (sem chave na gravação, expirado, ou chave que não decifra)."""
+
+    id: int
+    seq: int
+    turno: int
+    autor: str
+    flow_id: str | None
+    criado_em: datetime
+    texto: str | None
+    rotulos: tuple[RotuloLido, ...] = ()
+
+
 class ConversaStore(Protocol):
+    async def historico(self, chat_id: str) -> list[MensagemLida] | None: ...
     async def registrar_rodada(
         self, chat_id: str, texto_assistido: str | None, texto_maria: str | None, flow_id: str | None
     ) -> MensagemRegistrada | None: ...
@@ -193,6 +218,26 @@ class _StoreEmMemoria:
             self.mensagens.append(mensagem)
             ids[autor] = mensagem.id
         return MensagemRegistrada(conversa["ultimo_turno"], ids.get("assistido"), ids.get("maria"))
+
+    async def historico(self, chat_id: str) -> list[MensagemLida] | None:
+        if chat_id not in self.conversas:
+            return None
+        lidas = []
+        for m in sorted((m for m in self.mensagens if m.chat_id == chat_id), key=lambda m: m.seq):
+            rotulos = tuple(RotuloLido(r.emocao, r.violencia, r.modelo, r.versao_prompt) for i, r in self.rotulos if i == m.id)
+            lidas.append(
+                MensagemLida(
+                    m.id,
+                    m.seq,
+                    m.turno,
+                    m.autor,
+                    m.flow_id,
+                    m.criado_em,
+                    decifrar(m.texto_cifrado) if m.texto_cifrado is not None else None,
+                    rotulos,
+                )
+            )
+        return lidas
 
     async def gravar_rotulo(self, mensagem_id: int, rotulo: Rotulo) -> bool:
         if any(i == mensagem_id and r.versao_prompt == rotulo.versao_prompt for i, r in self.rotulos):
@@ -315,6 +360,18 @@ _INSERIR_TEXTO = """
     VALUES (%(id)s, %(texto)s, %(expira_em)s)
     ON CONFLICT (mensagem_id) DO NOTHING
 """
+_LER_MENSAGENS = """
+    SELECT m.id, m.seq, m.turno, m.autor, m.flow_id, m.criado_em, t.texto_cifrado
+      FROM mensagens m LEFT JOIN mensagens_texto t ON t.mensagem_id = m.id
+     WHERE m.chat_id = %s ORDER BY m.seq
+"""
+
+_LER_ROTULOS = """
+    SELECT r.mensagem_id, r.emocao, r.violencia, r.modelo, r.versao_prompt, r.criado_em
+      FROM mensagens_rotulos r JOIN mensagens m ON m.id = r.mensagem_id
+     WHERE m.chat_id = %s ORDER BY r.mensagem_id, r.criado_em
+"""
+
 _INSERIR_ROTULO = """
     INSERT INTO mensagens_rotulos
       (mensagem_id, emocao, violencia, modelo, versao_prompt, tokens_entrada, tokens_saida, latencia_ms)
@@ -368,6 +425,33 @@ class _StorePostgres:
                     expira_em = datetime.now(UTC) + timedelta(days=dias) if dias is not None else None
                     await conexao.execute(_INSERIR_TEXTO, {"id": id_mensagem, "texto": cifrado, "expira_em": expira_em})
         return MensagemRegistrada(turno, ids.get("assistido"), ids.get("maria"))
+
+    async def historico(self, chat_id: str) -> list[MensagemLida] | None:
+        async with self._pool.connection() as conexao:
+            cursor = await conexao.execute("SELECT 1 FROM conversas WHERE chat_id = %s", (chat_id,))
+            if await cursor.fetchone() is None:
+                return None
+            cursor = await conexao.execute(_LER_MENSAGENS, (chat_id,))
+            linhas = await cursor.fetchall()
+            cursor = await conexao.execute(_LER_ROTULOS, (chat_id,))
+            rotulos: dict[int, list[RotuloLido]] = {}
+            for r in await cursor.fetchall():
+                rotulos.setdefault(int(r["mensagem_id"]), []).append(
+                    RotuloLido(r["emocao"], r["violencia"], r["modelo"], r["versao_prompt"], r["criado_em"])
+                )
+        return [
+            MensagemLida(
+                int(m["id"]),
+                int(m["seq"]),
+                int(m["turno"]),
+                m["autor"],
+                m["flow_id"],
+                m["criado_em"],
+                decifrar(m["texto_cifrado"]) if m["texto_cifrado"] is not None else None,
+                tuple(rotulos.get(int(m["id"]), ())),
+            )
+            for m in linhas
+        ]
 
     async def gravar_rotulo(self, mensagem_id: int, rotulo: Rotulo) -> bool:
         async with self._pool.connection() as conexao:
@@ -465,6 +549,25 @@ async def gravar_rotulo(mensagem_id: int, rotulo: Rotulo) -> bool:
     except Exception as erro:
         logger.warn("[conversa] não gravou o rótulo", tipoErro=type(erro).__name__, evento="conversa_rotulo_nao_gravado")
         return False
+
+
+class HistoricoIndisponivel(Exception):
+    """O banco ou a store não respondeu. A mensagem nunca traz texto da conversa."""
+
+
+async def ler_historico(chat_id: str) -> list[MensagemLida] | None:
+    """O histórico do chat em ordem, ou `None` se não há conversa gravada. Levanta `HistoricoIndisponivel` se falhar."""
+    try:
+        async with asyncio.timeout(PRAZO_DA_LEITURA_S):
+            store = await _obter_store()
+            if store is None:
+                raise HistoricoIndisponivel("store indisponível")
+            return await store.historico(chat_id)
+    except HistoricoIndisponivel:
+        raise
+    except Exception as erro:
+        logger.warn("[conversa] não leu o histórico", tipoErro=type(erro).__name__, evento="conversa_historico_falhou")
+        raise HistoricoIndisponivel(type(erro).__name__) from None
 
 
 async def apagar_textos_expirados(agora: datetime | None = None) -> int:

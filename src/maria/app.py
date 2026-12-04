@@ -26,7 +26,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from maria.api import atendimentos, basicas, orquestrador, status, versoes, webhook_whatsapp
+from maria.api import atendimentos, basicas, historico, orquestrador, status, versoes, webhook_whatsapp
 from maria.api.conversa import aguardar_gravacoes
 from maria.api.docs import registrar_docs
 from maria.api.pipeline import PipelineFastify
@@ -164,6 +164,8 @@ def criar_app(inicializadores: Sequence[Inicializador] = INICIALIZADORES_PADRAO,
         *(versoes.ROTAS if versoes.ligado() else ()),
         # #581: dependências (banco e Verde) para o `/status` do bot do Telegram, com chave própria; sem `STATUS_API_KEY`, 404.
         *(status.ROTAS if status.ligado() else ()),
+        # #653: histórico gravado da conversa, com texto decifrado. Sem `LER_HISTORICO=true`, a rota não existe (404).
+        *(historico.ROTAS if historico.ligado() else ()),
     ]
     registrar_docs(app, rotas)
     chave_versoes = versoes.chave_configurada()

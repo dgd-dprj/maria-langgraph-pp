@@ -228,3 +228,47 @@ async def test_postgres_relatorios_de_contagem(banco_de_negocio: psycopg.AsyncCo
     assert await cursor.fetchall() == [("pg-6", 6, 3, 3, 0, 3), ("pg-7", 1, 0, 1, 0, 0)]
     cursor = await banco_de_negocio.execute("SELECT fluxo, emocao, violencia, mensagens FROM rotulos_por_dia")
     assert await cursor.fetchall() == [(fluxo, "vulneravel", "relata", 1)]
+
+
+async def test_historico_em_memoria_ordena_decifra_e_junta_o_rotulo(memoria: None, chave: str) -> None:
+    assert await conversa_db.ler_historico("nao-existe") is None
+    registro = await conversa_db.registrar_rodada("h1", "oi", "olá", "fluxo-a")
+    assert registro is not None and registro.id_assistido is not None
+    await conversa_db.gravar_rotulo(registro.id_assistido, ROTULO)
+    historico = await conversa_db.ler_historico("h1")
+    assert historico is not None
+    assert [(m.seq, m.autor, m.texto) for m in historico] == [(1, "assistido", "oi"), (2, "maria", "olá")]
+    assert [(r.emocao, r.violencia) for r in historico[0].rotulos] == [("triste", "nenhuma")] and historico[1].rotulos == ()
+
+
+async def test_historico_com_falha_levanta_so_o_tipo(memoria: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def quebrado() -> None:
+        raise RuntimeError("conexao-ficticia-com-senha")
+
+    monkeypatch.setattr(conversa_db, "_obter_store", quebrado)
+    with pytest.raises(conversa_db.HistoricoIndisponivel) as erro:
+        await conversa_db.ler_historico("h1")
+    assert "senha" not in str(erro.value)
+
+
+@pytest.mark.postgres
+async def test_postgres_historico_em_ordem_com_texto_rotulo_e_texto_apagado(
+    banco_de_negocio: psycopg.AsyncConnection[tuple[object, ...]], chave: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert await conversa_db.ler_historico("pg-h-vazio") is None
+    monkeypatch.setenv("MENSAGENS_RETENCAO_DIAS", "30")
+    await conversa_db.registrar_rodada("pg-h", None, "primeira", None)
+    registro = await conversa_db.registrar_rodada("pg-h", "segunda", "terceira", "22222222-2222-2222-2222-222222222222")
+    assert registro is not None and registro.id_assistido is not None
+    await conversa_db.gravar_rotulo(registro.id_assistido, ROTULO)
+    historico = await conversa_db.ler_historico("pg-h")
+    assert historico is not None
+    assert [(m.seq, m.autor, m.turno, m.texto) for m in historico] == [
+        (1, "maria", 0, "primeira"),
+        (2, "assistido", 1, "segunda"),
+        (3, "maria", 1, "terceira"),
+    ]
+    assert [r.emocao for r in historico[1].rotulos] == ["triste"] and historico[0].rotulos == ()
+    assert await conversa_db.apagar_textos_expirados(datetime.now(UTC) + timedelta(days=31)) == 3
+    sem_texto = await conversa_db.ler_historico("pg-h")
+    assert sem_texto is not None and [m.texto for m in sem_texto] == [None, None, None] and len(sem_texto) == 3
