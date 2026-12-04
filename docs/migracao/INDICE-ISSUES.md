@@ -236,6 +236,7 @@ A coluna **GitHub** é o estado da issue. A coluna **Situação** diz onde o có
 | #613 | Respostas aos comandos do Telegram em modo silencioso | melhoria | observabilidade | Em andamento | **Aberta em 2026-11-30.** `disable_notification` nas respostas a `/status`, `/hoje`, `/ontem` e `/mes`; resumos agendados e alertas seguem notificando. Relacionadas: #581, #587, #595 |
 | #645 | Tirar o aviso de deploy do release do Telegram (só produção) | funcionalidade | ci, observabilidade | Em andamento | **Aberta em 2026-12-04, a pedido do Icaro.** Remove o job `avisar` de `deploy-release.yml`; só a produção avisa. PR em 2026-12-04. Relacionada: #582 |
 | #649 | Gravar a conversa inteira (mensagens com id próprio) e classificar tom e violência em segundo plano | funcionalidade | api, persistencia, ia | Aberta | **2026-12-04: PR em rascunho para a `develop`, tudo desligado por padrão** (`GRAVAR_CONVERSA`, `CLASSIFICAR_TOM`); não promover nem ligar em produção antes das decisões de LGPD. Ver `docs/gravacao-da-conversa.md` |
+| #653 | Endpoint com o histórico de uma conversa (mensagens, autor e tom) | funcionalidade | api, persistencia | Em andamento | **Aberta em 2026-12-04, a pedido do Icaro.** `GET /conversas/:chatId`, desligado por padrão (`LER_HISTORICO`); base da tela do Visor. Não ligar em produção antes das decisões de LGPD da #649 |
 
 **Pendências que ainda não têm issue:**
 - lista de parentescos nova em develop (#212);

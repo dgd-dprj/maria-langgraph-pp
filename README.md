@@ -67,6 +67,7 @@ Todas ficam no `.env` (carregado no boot) ou no ambiente. Sem `DATABASE_URL`, tu
 | `GRAVAR_CONVERSA` | ausente | Com `true`, grava a conversa inteira (mensagens do assistido e da Maria) em segundo plano, sem nunca quebrar o atendimento (#649). Desligada por padrão; **não ligar em produção** antes das decisões de LGPD (ver `docs/gravacao-da-conversa.md`) |
 | `MENSAGENS_CHAVE_CIFRA` | ausente | Chave Fernet (ou várias, separadas por vírgula, a primeira cifra) do texto das mensagens. Sem chave, a mensagem é gravada mas o texto não (#649) |
 | `MENSAGENS_RETENCAO_DIAS` | ausente | Dias até o **texto** da mensagem poder ser apagado por `apagar_textos_expirados`. Ausente: o texto não expira e nada é apagado (#649) |
+| `LER_HISTORICO` | ausente | Com `true`, liga `GET /conversas/:chatId` (mesma `API_KEY`): o histórico gravado da conversa, com o texto decifrado e o tom de cada mensagem (#653). Sem ela a rota não existe (404). **Não ligar em produção** antes das decisões de LGPD da #649 |
 | `CLASSIFICAR_TOM` | ausente | Com `true` (e a gravação ligada), classifica em segundo plano a emoção e a violência de cada mensagem do assistido no Bedrock (#649). O rótulo só orienta o humano e o relatório |
 | `TOM_MODEL_ID` | `qwen.qwen3-32b-v1:0` | Modelo do Bedrock (sa-east-1) da classificação de tom (#649) |
 | `MOCK_SENTIMENTO` | `normal,nenhuma` | Com `APP_ENV=test`, o rótulo `emocao,violencia` que a classificação simulada devolve (#649) |

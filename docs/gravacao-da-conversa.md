@@ -23,6 +23,10 @@ A ligação com `atendimentos` é por `chat_id` (junção), não por chave estra
 - Com `CLASSIFICAR_TOM=true`, a mensagem da pessoa vai ao Bedrock (sa-east-1) sem e-mail nem números longos, e o rótulo é gravado. O rótulo só orienta o humano e o relatório; a Maria não muda o que diz por causa dele.
 - `MENSAGENS_RETENCAO_DIAS` define quando o texto pode ser apagado (a mensagem e o rótulo ficam). Sem a variável, nada expira. Nada roda sozinho: `apagar_textos_expirados` só apaga quando alguém a chama.
 
+## Ler o histórico (#653)
+
+`GET /conversas/:chatId`, com a mesma `API_KEY` das outras rotas. Desligada por padrão: sem `LER_HISTORICO=true` a rota não existe (404). Devolve `{chatId, mensagens: [{id, seq, turno, autor, fluxoId, criadoEm, texto, textoDisponivel, rotulos: [{emocao, violencia, modelo, versaoPrompt, criadoEm}]}]}` em ordem de `seq`. `texto` vem decifrado; `null` com `textoDisponivel: false` quando não há texto (sem chave na gravação, expirado, ou chave que não decifra). 404 para chat sem conversa gravada; 503, sem detalhe, se o banco falhar. O texto nunca vai para o log. O caminho não é `/atendimentos/:chatId/...` porque o roteador aceita um parâmetro só no fim.
+
 ## Limites conhecidos
 
 - Nomes não são removidos antes de ir ao Bedrock.
