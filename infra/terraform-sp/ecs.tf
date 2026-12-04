@@ -71,6 +71,8 @@ resource "aws_ecs_task_definition" "api" {
       { name = "VERDE_SEGREDO_ID", value = aws_secretsmanager_secret.app.arn },
       # #649: grava a conversa inteira só no release (a produção não tem esta variável). Sem CLASSIFICAR_TOM.
       { name = "GRAVAR_CONVERSA", value = "true" },
+      # #653: o histórico da conversa (texto decifrado) pela API, só no release, para o Visor. Produção sem a variável.
+      { name = "LER_HISTORICO", value = "true" },
     ]
     secrets = concat([
       for k in [

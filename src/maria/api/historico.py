@@ -60,6 +60,14 @@ async def _get_historico(ctx: Contexto) -> Resposta:
     return Resposta(200, {"chatId": chat_id, "mensagens": [_mensagem(m) for m in mensagens]})
 
 
-ROTAS: tuple[Rota, ...] = (Rota("GET", "/conversas/:chatId", _get_historico),)
+ROTAS: tuple[Rota, ...] = (
+    Rota(
+        "GET",
+        "/conversas/:chatId",
+        _get_historico,
+        resumo="Histórico gravado da conversa, com texto e tom (só com LER_HISTORICO)",
+        tags=("conversas",),
+    ),
+)
 
 __all__ = ["ROTAS", "ligado"]

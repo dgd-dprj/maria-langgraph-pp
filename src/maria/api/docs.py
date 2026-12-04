@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from maria.api.docs_campos import (
     DESCRICOES_ROTA,
     ERRO_401,
+    RESPOSTAS_SO_DOCUMENTACAO,
     caminho_openapi,
     documentar_corpo,
     documentar_resposta,
@@ -51,7 +52,7 @@ def montar_openapi(rotas: Iterable[Rota]) -> dict[str, Any]:
             operacao["requestBody"] = {"required": True, "content": {"application/json": {"schema": schema_corpo}}}
         respostas = {
             str(status): {"description": "Default Response", "content": {"application/json": {"schema": documentar_resposta(schema)}}}
-            for status, schema in rota.respostas.items()
+            for status, schema in {**rota.respostas, **RESPOSTAS_SO_DOCUMENTACAO.get((rota.metodo, rota.caminho), {})}.items()
         }
         if rota.protegida:
             respostas.setdefault("401", {"description": "Unauthorized", "content": {"application/json": {"schema": ERRO_401}}})
@@ -63,6 +64,7 @@ def montar_openapi(rotas: Iterable[Rota]) -> dict[str, Any]:
         "tags": [
             {"name": "fluxos", "description": "Descoberta de quais fluxos existem e seus ids"},
             {"name": "atendimentos", "description": "Ciclo de vida de um atendimento (thread do grafo), pra qualquer fluxo"},
+            {"name": "conversas", "description": "Histórico gravado da conversa (só com LER_HISTORICO=true; não é contrato com a Tykhe)"},
         ],
         "components": {
             "securitySchemes": {
