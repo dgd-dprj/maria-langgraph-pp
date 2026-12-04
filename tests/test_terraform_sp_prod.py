@@ -53,9 +53,10 @@ def test_as_chaves_de_segredo_da_producao_sao_as_da_producao_da_virginia() -> No
     """Uma chave faltando no segredo derruba a task ao subir; ficar igual à Virgínia evita surpresa no corte."""
     sp = _chaves_de_segredos(_texto(SP / "prod.tf"))
     virginia = _chaves_de_segredos(_texto(VIRGINIA / "ecs.tf"))
-    # #581: SP tem, além das duas listas da Virgínia, a do STATUS_API_KEY (segredo próprio, só em SP).
-    assert sp[:2] == virginia
-    assert sp[2:] == [["STATUS_API_KEY"]]
+    # #411: a Virgínia (legado) deixou de receber as chaves da Lambda de e-mail; a produção em SP continua com elas.
+    # #581: SP tem ainda a do STATUS_API_KEY (segredo próprio, só em SP).
+    assert sp[:1] == virginia
+    assert sp[1:] == [["EMAIL_NUDECON_URL", "EMAIL_NUDECON_API_KEY"], ["STATUS_API_KEY"]]
 
 
 def test_a_esteira_pode_redeployar_e_ler_o_segredo_da_producao_em_sp() -> None:
