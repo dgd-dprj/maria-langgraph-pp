@@ -10,7 +10,9 @@ Usa 4 dos 6 módulos de `src/maria/ia/` (`classificar`, `classificar_fluxos`, `d
 flowchart TD
     A(["Relato livre (mensagem)"]) --> P{"Só uma expressão curta<br/>da lista do atalho? (#553)"}
     P -->|"sim: preso, remédio, tchau…<br/>(sem IA)"| E
-    P -->|"não"| B[/"Busca por similaridade no catálogo<br/>(só corta com mais de 15 opções; hoje são 9 na produção e 10 no release, #256 e #353)"/]
+    P -->|"não"| V{"Só uma expressão vaga<br/>da lista? (#633)"}
+    V -->|"sim: processo, pensão, oi, só um número…<br/>(pergunta pronta, sem IA)"| J
+    V -->|"não"| B[/"Busca por similaridade no catálogo<br/>(só corta com mais de 15 opções; hoje são 9 na produção e 10 no release, #256 e #353)"/]
     B --> C[/"IA: classificar candidatos plausíveis<br/>(nas rodadas seguintes, só entre os que sobraram)"/]
     C --> D{"Quantos candidatos<br/>restaram?"}
     D -->|"0"| R(["redirecionado<br/>tipoCaso: outros"])
@@ -32,7 +34,7 @@ flowchart TD
 ## Passo a passo
 
 0. **Atalho por palavra (#553, decisão da Nicole, 2026-11-26)** — antes da busca e da IA, na produção e no release: se o relato inteiro, sem caixa, acento, pontuação e espaços a mais, é uma expressão curta da lista (`src/maria/orquestrador/atalho.py`), o orquestrador vai direto ao destino, com 0 token. As listas, uma por destino:
-   - **pessoa presa:** preso, presa, cadeia, detento, presidiário (com feminino e plural);
+   - **pessoa presa:** preso, presa, cadeia, detento, presidiário (com feminino e plural); soltura, alvará (de soltura), progressão (de regime) (#633);
    - **violência doméstica:** violência doméstica, (lei) Maria da Penha, medida(s) protetiva(s), agressão, agredida, agressor, espancada;
    - **saúde (Tykhe):** remédio, medicamento, internação, UTI, CTI, vaga na UTI, fralda, leite especial, cadeira de rodas, erro médico, prontuário;
    - **novo processo (Tykhe):** novo processo, abrir processo, divórcio, inventário, pensão alimentícia;
@@ -41,7 +43,13 @@ flowchart TD
    - **aplicativo (Tykhe):** aplicativo, app, senha, esqueci a senha, erro no app;
    - **sair (Tykhe):** sair, tchau, encerrar, finalizar, não quero mais.
 
-   **Ficam de fora** as palavras que pedem a pergunta da Maria para decidir: "cirurgia" (plano ou SUS), "exame" (pode ser de DNA), "audiência" (pode ser de custódia), "processo" e "pensão" (novo ou andamento), "obrigado". A linha de log `orquestrador_fluxo_identificado` (fluxo da Maria) ou `orquestrador_redirecionado` (tipo da Tykhe) ganha o campo `atalho` com o motivo (por exemplo, `palavra_de_prisao`), nunca a mensagem. Vale só para o relato (1ª classificação ou relato novo); a resposta a uma pergunta de esclarecimento e a frase com mais contexto ("meu marido foi preso e quero me divorciar") seguem com a IA. Origem: em 25/11, "preso" sozinho caiu em "outros" no release de SP, porque a IA do multi-fluxo leu a palavra como prisão citada sem pedido (ver [`ia.md`](ia.md)).
+   **Ficam de fora** as palavras que pedem a pergunta da Maria para decidir: "cirurgia" (plano ou SUS), "exame" (pode ser de DNA), "audiência" (pode ser de custódia), "processo" e "pensão" (novo ou andamento), "obrigado"; desde a #633, elas (menos "cirurgia") ganham a pergunta pronta do passo 0b. A linha de log `orquestrador_fluxo_identificado` (fluxo da Maria) ou `orquestrador_redirecionado` (tipo da Tykhe) ganha o campo `atalho` com o motivo (por exemplo, `palavra_de_prisao`), nunca a mensagem. Vale só para o relato (1ª classificação ou relato novo); a resposta a uma pergunta de esclarecimento e a frase com mais contexto ("meu marido foi preso e quero me divorciar") seguem com a IA. Origem: em 25/11, "preso" sozinho caiu em "outros" no release de SP, porque a IA do multi-fluxo leu a palavra como prisão citada sem pedido (ver [`ia.md`](ia.md)).
+0b. **Pergunta pronta para relato vago (#633, decisão da Nicole, 2026-12-03)** — logo depois do atalho, com a mesma normalização: se o relato inteiro é uma expressão vaga da lista (`src/maria/orquestrador/relato_vago.py`, até 4 palavras), a Maria faz uma pergunta pronta, sem busca e sem IA, e os candidatos ficam só os assuntos que fazem sentido. Exemplos: "processo" pergunta entre processo novo, andamento e pessoa presa; "audiência" entre andamento e pessoa presa; "pensão" entre processo novo, andamento e outros; "consulta" entre saúde, andamento e agendamentos; "oi", "?", só emoji, "ajuda", "atendente" pedem o assunto (catálogo inteiro); "socorro" e "urgente" trazem "Se você estiver em perigo agora, ligue 190". Erros comuns contam (procesu, prosseso).
+   - **A resposta**, antes da IA: uma expressão do atalho vale o destino dela, mesmo fora das opções ("medida protetiva" depois de "audiência"); uma resposta curta que a pergunta conhece vai direto ("caso novo" → processo novo; "não" depois de "obrigado" → sair); vaga de novo ganha uma 2ª pergunta, com exemplos, uma vez só. Fora disso, a IA classifica dentro das opções, com o limite de rodadas de sempre.
+   - **Número sozinho** (CPF, telefone, RG: 7 dígitos ou mais) é dado pessoal: a Maria pede o assunto, e o número não entra na `mensagem` nem vai para a IA (também quando chega como resposta a qualquer pergunta). O número de processo (20 dígitos) pergunta entre andamento e pessoa presa.
+   - Com uma opção só no catálogo (a outra desligada), segue direto, sem perguntar. "cirurgia" fica fora: a escolha direta (#419) já decide.
+   - Log: `orquestrador_pergunta_enviada` ganha `perguntaPronta` com o motivo (por exemplo `palavra_vaga_processo`); o desfecho (`orquestrador_redirecionado`, `orquestrador_fluxo_identificado` ou `orquestrador_finalizado_sem_fluxo`) ganha `relatoVago`; a resposta resolvida sem IA leva `atalho: "resposta_<motivo>"`. Nunca a mensagem.
+   - Origem: em 03/12, no release de SP, "processo" sozinho foi direto para andamento do processo, sem pergunta.
 1. **`classificar`** — 1ª rodada: busca por similaridade (embedding, `fluxo_embeddings`) no catálogo de classificação (`catalogo_para_classificacao()`: 2 fluxos implementados + 7 tipos atendidos pela Tykhe, issue #225; os planejados só entram com `ORQUESTRADOR_INCLUIR_PLANEJADOS=true`), retorna até 15 candidatos (`CANDIDATOS_MAXIMOS`; era 10 até a #353, que mediu o ganho com as 74 categorias ligadas fora do ar). **Com o catálogo de 9 opções (10 no release, com o plano de saúde, #386), a busca não corta nada:** com até 15 opções, o catálogo inteiro passa sem calcular embedding nenhum (#256). Chama IA (`classificar_fluxos_plausiveis`) pra filtrar quais desses candidatos são plausíveis de verdade a partir do relato. Rodadas seguintes: classifica de novo, mas só **dentro** do subconjunto que já sobrou — nunca alarga de volta pro catálogo todo.
 2. Decisão por quantos candidatos restaram (`depois_de_classificar`):
    - **0** → `nenhum` → nó `naoIdentificado` → `redirecionado` com `tipoCaso: "outros"` (issue #225; antes era `handoff_humano`).
@@ -59,6 +67,8 @@ flowchart TD
 | Regra | Valor | Por quê |
 |---|---|---|
 | Atalho por palavra antes da IA | relato que é só uma expressão curta da lista (`atalho.py`, até 4 palavras) → destino direto | #553 — "preso" sozinho caía em "outros" no multi-fluxo; o atalho é 0 token e não depende do modelo. Cada expressão tem um destino só (teste). |
+| Pergunta pronta para relato vago | relato que é só uma expressão vaga da lista (`relato_vago.py`, até 4 palavras) → pergunta fixa, candidatos restritos | #633 — com uma palavra só, a IA às vezes escolhia um assunto em vez de perguntar. Nenhuma expressão é do atalho e de uma pergunta ao mesmo tempo (teste). |
+| Número sozinho nunca vai para a IA | 7 dígitos ou mais, fora o número de processo (20) | #633 — CPF, telefone e RG são dado pessoal. |
 | Candidatos por rodada de retrieval | 10 | Mesmo valor de antes da issue #28. |
 | Limite de rodadas de desambiguação | 5 | Subiu de 3 (issue #43) — com 76 categorias no catálogo (na época), relatos ambíguos entre categorias parecidas levam mais idas e vindas pra convergir. |
 | Rodada em que começa a sumarizar | 3 | Issue #47 — histórico bruto cresce demais depois de algumas rodadas. |

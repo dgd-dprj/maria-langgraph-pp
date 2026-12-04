@@ -14,6 +14,7 @@ Decisão da Nicole (26/11): pessoa presa com "preso", "presa", "cadeia", "detent
 plural); e atalho também para os outros destinos, com expressões curtas. Ficam FORA as que pedem a pergunta da
 Maria para decidir: "cirurgia" (plano ou SUS, #386 e #419), "exame" (pode ser de DNA, processo novo), "audiência"
 (pode ser de custódia), "processo" e "pensão" (novo ou andamento), "obrigado" (agradecimento no meio do relato).
+Essas, e outras expressões vagas, ganharam uma pergunta pronta na #633 (`relato_vago.py`).
 """
 
 from __future__ import annotations
@@ -44,6 +45,8 @@ ATALHOS: tuple[Atalho, ...] = (
             "cadeia",
             "detento", "detenta", "detentos", "detentas",
             "presidiario", "presidiaria", "presidiarios", "presidiarias",
+            # #633 (decisão da Nicole, 03/12): o que só se pede para quem está preso.
+            "soltura", "alvara", "alvara de soltura", "progressao", "progressao de regime",
         ),
     ),
     Atalho(
