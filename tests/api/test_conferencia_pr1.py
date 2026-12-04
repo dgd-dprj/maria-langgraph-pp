@@ -47,6 +47,13 @@ DIVERGENCIAS = {
     # mandava o texto em branco ao classificador. As fixtures ficam intactas.
     "orq_mensagem_null": "mensagem nula vai para outros sem IA (#303)",
     "orq_mensagem_vazio": "mensagem vazia vai para outros sem IA (#303)",
+    # #633 (decisão da Nicole, 2026-12-03): relato vago ganha uma pergunta pronta, sem IA. Número sozinho é dado
+    # pessoal e nunca vai para a IA; develop mandava o número ao classificador.
+    "orq_mensagem_zero": "número sozinho ganha a pergunta pronta, sem IA (#633)",
+    "orq_mensagem_sete": "número sozinho ganha a pergunta pronta, sem IA (#633)",
+    "orq_mensagem_float": "número sozinho ganha a pergunta pronta, sem IA (#633)",
+    "orq_mensagem_inteiro_grande": "número de 20 dígitos pergunta entre andamento e pessoa presa (#633)",
+    "bytes_orq_quatro_truncado": "relato sem palavras (só emoji) ganha a pergunta pronta (#633)",
 }
 # dadosConhecidos.tokensGastos vindo de fora. Develop aceitava e zerava ou corrompia a contagem em silêncio, e o
 # Python lançava TypeError na criação: 500 (D-5 da spec 07, divergência aceita em 2026-10-17). Desde a #240
