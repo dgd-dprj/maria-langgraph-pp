@@ -1,8 +1,9 @@
 """Avisos da equipe pelo tópico SNS de avisos (issue #579, continuação da #577).
 
-A Maria avisa o grupo do Telegram (e os e-mails assinantes do tópico) quando um atendimento vai ao humano por erro do
-sistema (o Verde fora do ar não avisa na hora: aparece no resumo diário e mensal). Só na produção: sem `AVISOS_TOPIC_ARN`,
-ou com `MARIA_AMBIENTE` diferente de `producao`, nada é publicado. A variável só existe na tarefa de produção (Terraform de SP).
+A Maria avisa o grupo do Telegram (e os e-mails assinantes do tópico) quando um atendimento vai ao humano com o motivo
+`inesperado` (os demais motivos, o Verde fora do ar inclusive, aparecem nos resumos diário e mensal). Só na produção:
+sem `AVISOS_TOPIC_ARN`, ou com `MARIA_AMBIENTE` diferente de `producao`, nada é publicado.
+A variável só existe na tarefa de produção (Terraform de SP).
 
 Regras que não mudam:
 - O aviso nunca atrasa nem derruba o atendimento: a publicação roda em segundo plano e qualquer erro vira só um log, sem o
@@ -29,6 +30,7 @@ ORIGEM = "maria-api"
 INTERVALO_S = 30 * 60
 LIMITE_DE_VERSOES = 10
 AMBIENTE_DA_PRODUCAO = "producao"
+# Só para a contagem de erros do dia em `api/status.py`; o aviso na hora é só do motivo `inesperado`.
 MOTIVOS_DE_ERRO = frozenset({"erro_interno", "falha_cadastro", "falha_encaminhamento", "falha_envio_email"})
 
 _ultimo_aviso: dict[str, float] = {}
@@ -108,15 +110,16 @@ def avisar_problema(tipo: str, titulo: str, texto: str, dados: dict[str, str] | 
     return True
 
 
-def avisar_handoff_por_erro(fluxo_id: str, motivo: str | None) -> bool:
-    """Handoff ao humano por erro do sistema (não por regra de negócio).  `falha_infra_verde` não avisa na hora: conta nos resumos."""
-    if motivo not in MOTIVOS_DE_ERRO:
+def avisar_handoff_inesperado(fluxo_id: str, motivo: str | None) -> bool:
+    """Handoff com o motivo `inesperado` (ausente ou fora da lista conhecida). É o único motivo que avisa na hora; os
+    demais, inclusive `falha_infra_verde`, contam nos resumos. Repetições entram no limite de `INTERVALO_S`."""
+    if motivo != "inesperado":
         return False
     return avisar_problema(
-        f"handoff_{motivo}",
-        "Atendimento foi ao humano por erro",
-        "Um atendimento terminou no atendimento humano por erro do sistema.",
-        {"Motivo": motivo, "Fluxo": fluxo_id},
+        "handoff_inesperado",
+        "Atendimento foi ao humano sem motivo conhecido",
+        "Um atendimento terminou no atendimento humano com o motivo `inesperado` (vazio ou fora da lista).",
+        {"Motivo": "inesperado", "Fluxo": fluxo_id},
     )
 
 
