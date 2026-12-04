@@ -367,9 +367,9 @@ def test_o_aviso_roda_depois_da_renovacao_sem_mudar_o_resultado_do_job() -> None
     assert aviso["run"] == "python3 scripts/avisar_token_verde.py"
 
 
-@pytest.mark.parametrize(("nome", "ambiente"), [("deploy-prod.yml", "produção"), ("deploy-release.yml", "release")])
-def test_deploy_avisa_o_resultado_sem_mudar_o_resultado_do_deploy(nome: str, ambiente: str) -> None:
+def test_deploy_avisa_o_resultado_sem_mudar_o_resultado_do_deploy() -> None:
     """#582: o último job roda sempre, depois do teste e do deploy, e nunca troca o resultado da execução."""
+    nome, ambiente = "deploy-prod.yml", "produção"
     job = _carregar(nome)["jobs"]["avisar"]
     assert job["needs"] == ["test", "deploy"] and job["if"] == "always()"
     assert job["continue-on-error"] is True
@@ -381,6 +381,11 @@ def test_deploy_avisa_o_resultado_sem_mudar_o_resultado_do_deploy(nome: str, amb
     assert aviso["env"]["AVISOS_TOPIC_ARN"] == "${{ vars.AVISOS_TOPIC_ARN }}"
     # Nenhum segredo do app ou do Verde entra no passo do aviso; só o que a mensagem leva.
     assert not any("secrets." in str(valor) for valor in aviso["env"].values())
+
+
+def test_deploy_do_release_nao_avisa_no_telegram() -> None:
+    """#645: só a produção avisa; o release (homologação) não publica no tópico de avisos."""
+    assert "avisar" not in _carregar("deploy-release.yml")["jobs"]
 
 
 def test_workflow_dispatch_tem_o_modo_de_teste_do_aviso_que_nao_renova() -> None:
