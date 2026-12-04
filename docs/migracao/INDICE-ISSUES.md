@@ -235,12 +235,9 @@ A coluna **GitHub** é o estado da issue. A coluna **Situação** diz onde o có
 | #595 | Comando /hoje no Telegram: parcial do dia com atendimentos, assuntos, atendimento humano e erros | funcionalidade | observabilidade, integracoes (Verde, Telegram), infra (Terraform SP) | Aberta | **Aberta em 2026-11-30, a pedido do Ícaro.** `GET /status/hoje` (só agregados de `atendimentos`, dia de Brasília) e o comando `/hoje` na Lambda do bot; a mesma consulta alimenta o resumo diário da #587. Lambda atualizada só com `-target` e OK escrito. Relacionadas: #581, #587, #579, #577, #550 |
 | #613 | Respostas aos comandos do Telegram em modo silencioso | melhoria | observabilidade | Em andamento | **Aberta em 2026-11-30.** `disable_notification` nas respostas a `/status`, `/hoje`, `/ontem` e `/mes`; resumos agendados e alertas seguem notificando. Relacionadas: #581, #587, #595 |
 | #645 | Tirar o aviso de deploy do release do Telegram (só produção) | funcionalidade | ci, observabilidade | Em andamento | **Aberta em 2026-12-04, a pedido do Icaro.** Remove o job `avisar` de `deploy-release.yml`; só a produção avisa. PR em 2026-12-04. Relacionada: #582 |
+| #649 | Gravar a conversa inteira (mensagens com id próprio) e classificar tom e violência em segundo plano | funcionalidade | api, persistencia, ia | Aberta | **2026-12-04: PR em rascunho para a `develop`, tudo desligado por padrão** (`GRAVAR_CONVERSA`, `CLASSIFICAR_TOM`); não promover nem ligar em produção antes das decisões de LGPD. Ver `docs/gravacao-da-conversa.md` |
 
 **Pendências que ainda não têm issue:**
 - lista de parentescos nova em develop (#212);
 - A4 do orquestrador (pergunta real compartilhada sem uso; precisa do banco de produção);
 - **aguardando dado externo:** contagem do relato vazio e da falha da classificação, que mudam de desfecho sem decisão no próximo release (`handoff_humano` → `outros`). A consulta está [na #208](https://github.com/dgd-dprj/maria-langgraph-pp/issues/208#issuecomment-6223132977); se a contagem mostrar que acontece, vira issue de produto.
-
-
-
-

@@ -21,6 +21,7 @@ from typing import Any, ClassVar
 from langgraph.types import Command
 
 from maria.api import esquemas
+from maria.api.conversa import registrando_conversa
 from maria.api.dados_conhecidos import sem_campos_internos
 from maria.api.pipeline import Contexto, LogRequisicao, Resposta, Rota
 from maria.fluxos import ID_PESSOA_PRESA, ID_VIOLENCIA_DOMESTICA, FluxoConfig, buscar_fluxo, fluxo_em_teste_liga
@@ -324,6 +325,7 @@ def normalizar_cpf_conhecido(corpo: dict[str, Any], log: LogRequisicao) -> Respo
     return Resposta(400, {"erro": "dadosConhecidos.cpf deve ser texto (ou número inteiro de até 11 dígitos)"})
 
 
+@registrando_conversa()
 async def _post_atendimentos(ctx: Contexto) -> Resposta:
     corpo: dict[str, Any] = ctx.corpo
     recusa = normalizar_cpf_conhecido(corpo, ctx.log)
@@ -472,6 +474,7 @@ async def _post_respostas(ctx: Contexto) -> Resposta:
         return resposta
 
 
+@registrando_conversa("resposta")
 async def _processar_resposta(ctx: Contexto) -> Resposta:
     """`POST /atendimentos/respostas`: avança o fluxo, com o TTL de inatividade
     checado antes de tocar no grafo (#166). O checkpoint nunca sabe de

@@ -27,12 +27,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from maria.api import atendimentos, basicas, orquestrador, status, versoes, webhook_whatsapp
+from maria.api.conversa import aguardar_gravacoes
 from maria.api.docs import registrar_docs
 from maria.api.pipeline import PipelineFastify
 from maria.fluxos import ambiente, catalogo_para_classificacao, fluxos_ligados, fluxos_por_id
 from maria.integracoes.cliente_http import fechar_cliente_http
 from maria.shared.atendimentos_db import fechar_atendimentos_store, obter_atendimentos_store
 from maria.shared.checkpointer import fechar_checkpointer, inicializar_checkpointer
+from maria.shared.conversa_db import fechar_conversa_store
 from maria.shared.embeddings_fluxos import aquecer_catalogo, fechar_busca_fluxos
 from maria.shared.fluxos_planejados_db import fechar_fluxos_planejados_store, listar_fluxos_planejados
 from maria.shared.logger import logger
@@ -65,6 +67,8 @@ INICIALIZADORES_PADRAO: tuple[Inicializador, ...] = (
 # Develop nunca fechava os pools (o Node tem um único event loop). Aqui eles são
 # fechados no fim do lifespan: o pytest-asyncio cria um loop por teste.
 FINALIZADORES: tuple[Inicializador, ...] = (
+    # #649: as gravações da conversa em andamento terminam antes de os pools fecharem.
+    aguardar_gravacoes,
     fechar_checkpointer,
     fechar_atendimentos_store,
     fechar_perguntas_store,
@@ -77,6 +81,8 @@ FINALIZADORES: tuple[Inicializador, ...] = (
     fechar_travas,
     # #595: o pool da contagem dos redirecionamentos para a Tykhe.
     fechar_redirecionamentos,
+    # #649: o pool da gravação da conversa (só usado com GRAVAR_CONVERSA=true).
+    fechar_conversa_store,
 )
 
 

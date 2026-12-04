@@ -1,0 +1,32 @@
+# Gravação da conversa inteira (#649)
+
+Guarda cada mensagem do assistido e da Maria, uma linha por mensagem, para o Visor Maria mostrar o chat inteiro e para relatórios de contagem. **Tudo vem desligado**: sem `GRAVAR_CONVERSA=true` nada é criado nem gravado.
+
+## O que existe
+
+| Tabela | Para quê |
+|---|---|
+| `conversas` | uma linha por `chatId`, criada no primeiro contato (inclusive no orquestrador); guarda o contador atômico de turno e sequência |
+| `mensagens` | id próprio por mensagem, `chat_id` (chave estrangeira de `conversas`), `autor` (`assistido`, `maria`, `humano`), `turno`, `seq`, `flow_id` |
+| `mensagens_texto` | o texto, **cifrado** (Fernet), separado da mensagem, com `expira_em` opcional |
+| `mensagens_rotulos` | emoção (normal, triste, ansioso, irritado, vulnerável) e violência (nenhuma, possível, relata), uma linha por mensagem e versão do prompt |
+
+Relatórios só de números, sem texto: views `mensagens_por_dia`, `mensagens_por_conversa` e `rotulos_por_dia`.
+
+A ligação com `atendimentos` é por `chat_id` (junção), não por chave estrangeira: `atendimentos` só nasce depois de o fluxo ser escolhido, e o orquestrador já conversa antes disso.
+
+## Como funciona
+
+- As rotas `/atendimentos`, `/atendimentos/respostas` e as do orquestrador gravam **depois** de responder, em segundo plano. Erro ou lentidão do banco nunca muda a resposta. Só respostas com status 200 são gravadas; a repetição tratada na #484 não duplica.
+- Cada rodada (fala da pessoa e resposta da Maria) é uma transação só, com o turno reservado no banco.
+- Sem `MENSAGENS_CHAVE_CIFRA`, a mensagem é gravada e o texto não.
+- Com `CLASSIFICAR_TOM=true`, a mensagem da pessoa vai ao Bedrock (sa-east-1) sem e-mail nem números longos, e o rótulo é gravado. O rótulo só orienta o humano e o relatório; a Maria não muda o que diz por causa dele.
+- `MENSAGENS_RETENCAO_DIAS` define quando o texto pode ser apagado (a mensagem e o rótulo ficam). Sem a variável, nada expira. Nada roda sozinho: `apagar_textos_expirados` só apaga quando alguém a chama.
+
+## Limites conhecidos
+
+- Nomes não são removidos antes de ir ao Bedrock.
+- O classificador foi validado só com mensagens inventadas.
+- O autor `humano` existe na tabela, mas nada o grava ainda.
+- Duas rodadas muito próximas do mesmo chat podem ser gravadas fora de ordem de chegada (a numeração não repete nem falha).
+- **Não ligar em produção** antes das decisões de LGPD: prazo de retenção, quem pode ler o texto, o que fazer com conversas antigas e base legal/RIPD com o encarregado da DPRJ.
