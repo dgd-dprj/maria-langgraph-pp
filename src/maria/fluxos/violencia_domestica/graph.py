@@ -19,8 +19,10 @@ develop.
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import re
+import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -52,6 +54,7 @@ from maria.shared import _js
 from maria.shared.contexto import contexto_atual
 from maria.shared.logger import logger
 from maria.shared.respostas import resposta_eh_sim
+from maria.shared.types import DadosProcesso
 from maria.subgrafos.cadastro_pessoa.graph import grafo as subgrafo_cadastro_pessoa
 from maria.subgrafos.identificar_assistido.graph import grafo as subgrafo_identificar_assistido
 
@@ -153,13 +156,77 @@ async def pedir_numero_processo(state: ViolenciaDomesticaState) -> Atualizacao:
     return {"numeroProcesso": resposta}
 
 
+# #635: a consulta de processo no Verde leva de 7 a 9 s (produção SP, 2026-12-02 a 12-04) e, quando o Verde está lento,
+# passa de 30 s; a Tykhe desiste de uma resposta em cerca de 11 s e encaminha a pessoa ao humano. A consulta roda como
+# tarefa: se terminar em `PRAZO_INICIAL_PROCESSO_S`, o fluxo segue como antes (com as 3 tentativas); se não, a Maria já
+# pergunta o RO e o resultado só é esperado no `concluir`. O processo é opcional neste fluxo. A tarefa fica em memória,
+# por conversa; se ela se perdeu (reinício), o `concluir` consulta na hora.
+PRAZO_INICIAL_PROCESSO_S = 6.0
+PRAZO_ESPERA_PROCESSO_S = 20.0
+RETENCAO_CONSULTA_PROCESSO_S = 600.0
+_consultas_processo: dict[str, tuple[asyncio.Task[DadosProcesso], float]] = {}
+
+
+async def _consultar_processo_sem_lancar(numero: str) -> DadosProcesso:
+    """Qualquer erro vira "não encontrado": o processo é opcional e o fluxo segue para o RO."""
+    try:
+        return await consultar_processo_verde(numero)
+    except Exception as erro:
+        logger.error("[violencia-domestica] consulta do processo falhou", **contexto_atual(), err=erro, evento="processo_consulta_erro")
+        return {"encontrado": False}
+
+
+def _esquecer_consultas_antigas() -> None:
+    limite = time.monotonic() - RETENCAO_CONSULTA_PROCESSO_S
+    for chave in [c for c, (tarefa, criada) in _consultas_processo.items() if criada < limite and tarefa.done()]:
+        del _consultas_processo[chave]
+
+
 async def consultar_processo(state: ViolenciaDomesticaState) -> Atualizacao:
-    dados = await consultar_processo_verde(_js.coalesce(state.get("numeroProcesso"), ""))
-    tentativas: int = _js.coalesce(state.get("tentativasProcesso"), 0)
-    return {"dadosProcesso": dados, "tentativasProcesso": tentativas + 1}
+    numero: str = _js.coalesce(state.get("numeroProcesso"), "")
+    tentativas: int = _js.coalesce(state.get("tentativasProcesso"), 0) + 1
+    chat_id = contexto_atual().get("chatId")
+    if not isinstance(chat_id, str):
+        # Sem conversa identificada (não acontece pela API): consulta na hora, como antes.
+        return {
+            "dadosProcesso": await consultar_processo_verde(numero),
+            "tentativasProcesso": tentativas,
+            "consultaProcessoPendente": False,
+        }
+    _esquecer_consultas_antigas()
+    tarefa = asyncio.create_task(_consultar_processo_sem_lancar(numero))
+    _consultas_processo[chat_id] = (tarefa, time.monotonic())
+    feitas, _ = await asyncio.wait({tarefa}, timeout=PRAZO_INICIAL_PROCESSO_S)
+    if tarefa in feitas:
+        _consultas_processo.pop(chat_id, None)
+        return {"dadosProcesso": tarefa.result(), "tentativasProcesso": tentativas, "consultaProcessoPendente": False}
+    logger.warn(
+        "[violencia-domestica] consulta do processo segue em segundo plano", **contexto_atual(), evento="processo_consulta_segundo_plano"
+    )
+    return {"tentativasProcesso": tentativas, "consultaProcessoPendente": True}
+
+
+async def _resultado_da_consulta_pendente(state: ViolenciaDomesticaState) -> DadosProcesso:
+    chat_id = contexto_atual().get("chatId")
+    achada = _consultas_processo.pop(chat_id, None) if isinstance(chat_id, str) else None
+    if achada is None:
+        tarefa = asyncio.ensure_future(_consultar_processo_sem_lancar(_js.coalesce(state.get("numeroProcesso"), "")))
+    else:
+        tarefa = achada[0]
+    try:
+        return await asyncio.wait_for(asyncio.shield(tarefa), timeout=PRAZO_ESPERA_PROCESSO_S)
+    except TimeoutError:
+        tarefa.cancel()
+        logger.warn(
+            "[violencia-domestica] consulta do processo não terminou no prazo", **contexto_atual(), evento="processo_consulta_demorou"
+        )
+        return {"encontrado": False}
 
 
 def depois_de_consultar_processo(state: ViolenciaDomesticaState) -> str:
+    # Consulta ainda em andamento (#635): segue para o RO sem esperar.
+    if _js.verdadeiro(state.get("consultaProcessoPendente")):
+        return "temRO"
     # Processo é opcional: depois de 3 tentativas, segue para o RO mesmo assim.
     if _js.verdadeiro(_js.opt(_ler(state, "dadosProcesso"), "encontrado")):
         return "temRO"
@@ -369,6 +436,9 @@ def montar_mensagem_encaminhamento(orgao: Any, urgente: bool, encaminhamento_id:
 
 
 async def concluir(state: ViolenciaDomesticaState) -> Atualizacao:
+    processo: Atualizacao = {}
+    if _js.verdadeiro(state.get("consultaProcessoPendente")):
+        processo = {"dadosProcesso": await _resultado_da_consulta_pendente(state), "consultaProcessoPendente": False}
     orgao = _orgao(state)
     urgente = _js.verdadeiro(_ler(state, "temRegistroOcorrencia"))
     mensagem = (
@@ -376,7 +446,12 @@ async def concluir(state: ViolenciaDomesticaState) -> Atualizacao:
         if _js.verdadeiro(orgao)
         else MENSAGEM_SEM_ORGAO_DISPONIVEL
     )
-    return {"statusFinal": "concluido", "tipoEncaminhamento": "urgente" if urgente else "padrao", "mensagemFinal": mensagem}
+    return {
+        **processo,
+        "statusFinal": "concluido",
+        "tipoEncaminhamento": "urgente" if urgente else "padrao",
+        "mensagemFinal": mensagem,
+    }
 
 
 _construtor = StateGraph(ViolenciaDomesticaState)
