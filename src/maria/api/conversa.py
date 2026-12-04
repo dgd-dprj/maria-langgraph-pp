@@ -5,8 +5,9 @@ segundo plano, a mensagem da pessoa e a resposta da Maria vão para o banco (`co
 (`ia.sentimento`). Nada disso entra no caminho da resposta: com `GRAVAR_CONVERSA` desligada (padrão) o embrulho só devolve o
 que o handler devolveu.
 
-- **Só o que o atendimento processou**: resposta 200. Um 409 ("em processamento", "já concluído") ou um 400 não grava nada, e a
-  repetição da mesma mensagem que o #484 devolve antes do fluxo nem chega aqui, então a repetição não vira mensagem nova.
+- **Só o que o atendimento processou**: resposta 200. Um 409 ("em processamento", "já concluído") ou um 400 não grava nada, e
+  a repetição da mesma mensagem que o #484 devolve antes do fluxo nem chega aqui, então a repetição não vira mensagem nova.
+  Com falha do atendimento (exceção ou 5xx), grava só a mensagem da pessoa (#659).
 - **Erro nunca derruba o atendimento**: a tarefa em segundo plano engole qualquer erro e registra só o tipo dele.
 - **Ordem**: a sequência e o turno são reservados pelo banco, de forma atômica, na hora da gravação.
 """
@@ -60,19 +61,26 @@ async def _gravar_sem_levantar(chat_id: str, texto_assistido: str | None, texto_
         logger.warn("[conversa] a gravação em segundo plano falhou", tipoErro=type(erro).__name__, evento="conversa_nao_gravada")
 
 
-def agendar_gravacao(ctx: Contexto, resposta: Resposta, campos_da_pessoa: tuple[str, ...]) -> None:
-    """Agenda a gravação da rodada em segundo plano. Nunca levanta e nunca espera o banco."""
+def agendar_gravacao(ctx: Contexto, resposta: Resposta | None, campos_da_pessoa: tuple[str, ...]) -> None:
+    """Agenda a gravação da rodada em segundo plano. Nunca levanta e nunca espera o banco.
+
+    `resposta` é `None` quando o handler levantou. Com falha do atendimento (exceção ou status 5xx), grava só a mensagem da
+    pessoa (#659): o relato não pode se perder justamente quando a Maria falha. Respostas 4xx não gravam nada."""
     try:
-        if not gravacao_ligada() or resposta.status != 200 or not isinstance(resposta.corpo, dict):
+        if not gravacao_ligada():
+            return
+        falhou = resposta is None or resposta.status >= 500
+        if not falhou and (resposta is None or resposta.status != 200 or not isinstance(resposta.corpo, dict)):
             return
         chat_id = ctx.corpo.get("chatId") if isinstance(ctx.corpo, dict) else None
         if not isinstance(chat_id, str) or not chat_id:
             return
-        texto_maria = _texto(resposta.corpo.get("resposta"))
+        corpo = resposta.corpo if resposta is not None and not falhou and isinstance(resposta.corpo, dict) else {}
+        texto_maria = _texto(corpo.get("resposta"))
         texto_assistido = _da_pessoa(ctx.corpo, campos_da_pessoa)
         if texto_maria is None and texto_assistido is None:
             return
-        flow_id = resposta.corpo.get("flowId")
+        flow_id = corpo.get("flowId")
         tarefa = asyncio.get_running_loop().create_task(
             _gravar_sem_levantar(chat_id, texto_assistido, texto_maria, flow_id if isinstance(flow_id, str) else None)
         )
@@ -89,7 +97,11 @@ def registrando_conversa(*campos_da_pessoa: str) -> Callable[[Handler], Handler]
     def decorador(handler: Handler) -> Handler:
         @functools.wraps(handler)
         async def embrulhado(ctx: Contexto) -> Resposta:
-            resposta = await handler(ctx)
+            try:
+                resposta = await handler(ctx)
+            except Exception:
+                agendar_gravacao(ctx, None, campos_da_pessoa)
+                raise
             agendar_gravacao(ctx, resposta, campos_da_pessoa)
             return resposta
 

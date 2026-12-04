@@ -129,3 +129,56 @@ async def test_orquestrador_grava_no_primeiro_contato(
         autores = [m.autor for m in _store().mensagens if m.chat_id == chat_id]
         assert autores[:1] == ["assistido"] or autores[:1] == ["maria"]
         assert "assistido" in autores
+
+
+# --- #659: o relato do orquestrador não se perde quando a Maria falha, e a repetição não duplica
+
+
+def _quebrar_o_orquestrador(monkeypatch: pytest.MonkeyPatch, falhar: bool) -> None:
+    from maria.api import orquestrador
+    from maria.orquestrador.graph import obter_grafo
+
+    def grafo() -> object:
+        if falhar:
+            raise RuntimeError("falha-ficticia")
+        return obter_grafo()
+
+    monkeypatch.setattr(orquestrador, "obter_grafo", grafo)
+
+
+async def test_relato_do_orquestrador_fica_gravado_quando_a_maria_falha(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GRAVAR_CONVERSA", "true")
+    _quebrar_o_orquestrador(monkeypatch, True)
+    r = await cliente.post("/atendimentos/orquestrador", json={"chatId": "t659-a", "mensagem": "relato de teste"}, headers=auth)
+    assert r.status_code == 500, "o erro continua sendo o que o cliente recebe"
+    await aguardar_gravacoes()
+    mensagens = [m for m in _store().mensagens if m.chat_id == "t659-a"]
+    assert [(m.autor, m.turno) for m in mensagens] == [("assistido", 1)]
+    assert decifrar(mensagens[0].texto_cifrado or "") == "relato de teste"
+
+
+async def test_repeticao_depois_da_falha_nao_duplica_e_a_maria_entra_no_mesmo_turno(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GRAVAR_CONVERSA", "true")
+    _quebrar_o_orquestrador(monkeypatch, True)
+    corpo = {"chatId": "t659-b", "mensagem": "relato de teste"}
+    assert (await cliente.post("/atendimentos/orquestrador", json=corpo, headers=auth)).status_code == 500
+    await aguardar_gravacoes()
+    _quebrar_o_orquestrador(monkeypatch, False)
+    assert (await cliente.post("/atendimentos/orquestrador", json=corpo, headers=auth)).status_code == 200
+    await aguardar_gravacoes()
+    mensagens = [m for m in _store().mensagens if m.chat_id == "t659-b"]
+    assert [(m.seq, m.autor, m.turno) for m in mensagens] == [(1, "assistido", 1), (2, "maria", 1)]
+
+
+async def test_erro_de_cliente_do_orquestrador_continua_sem_gravar(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GRAVAR_CONVERSA", "true")
+    r = await cliente.post("/atendimentos/orquestrador", json={"chatId": "t659-c", "resposta": "   "}, headers=auth)
+    assert r.status_code == 400
+    await aguardar_gravacoes()
+    assert [m for m in (_store().mensagens if conversa_db._store else []) if m.chat_id == "t659-c"] == []
