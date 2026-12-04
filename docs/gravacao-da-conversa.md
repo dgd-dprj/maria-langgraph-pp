@@ -18,6 +18,7 @@ A ligação com `atendimentos` é por `chat_id` (junção), não por chave estra
 ## Como funciona
 
 - As rotas `/atendimentos`, `/atendimentos/respostas` e as do orquestrador gravam **depois** de responder, em segundo plano. Erro ou lentidão do banco nunca muda a resposta. Só respostas com status 200 são gravadas; a repetição tratada na #484 não duplica.
+- **O relato não se perde quando a Maria falha (#659):** com erro 500 ou exceção, a mensagem da pessoa é gravada sozinha, no mesmo `chat_id`. Se a Tykhe repetir a mesma mensagem logo depois, a nova rodada reaproveita essa mensagem (a resposta da Maria entra no mesmo turno) em vez de duplicar; só vale quando a última mensagem do chat é da pessoa e tem o mesmo texto, então um "sim" repetido de propósito, com a Maria respondendo no meio, continua sendo duas mensagens. Respostas 4xx não gravam.
 - Cada rodada (fala da pessoa e resposta da Maria) é uma transação só, com o turno reservado no banco.
 - Sem `MENSAGENS_CHAVE_CIFRA`, a mensagem é gravada e o texto não.
 - Com `CLASSIFICAR_TOM=true`, a mensagem da pessoa vai ao Bedrock (sa-east-1) sem e-mail nem números longos, e o rótulo é gravado. O rótulo só orienta o humano e o relatório; a Maria não muda o que diz por causa dele.
@@ -32,5 +33,6 @@ A ligação com `atendimentos` é por `chat_id` (junção), não por chave estra
 - Nomes não são removidos antes de ir ao Bedrock.
 - O classificador foi validado só com mensagens inventadas.
 - O autor `humano` existe na tabela, mas nada o grava ainda.
+- O mesmo relato repetido pela Tykhe depois de um sucesso (sem falha) é gravado duas vezes, com duas respostas da Maria.
 - Duas rodadas muito próximas do mesmo chat podem ser gravadas fora de ordem de chegada (a numeração não repete nem falha).
 - **Não ligar em produção** antes das decisões de LGPD: prazo de retenção, quem pode ler o texto, o que fazer com conversas antigas e base legal/RIPD com o encarregado da DPRJ.

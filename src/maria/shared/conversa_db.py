@@ -33,7 +33,7 @@ import os
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
@@ -196,7 +196,13 @@ class _StoreEmMemoria:
         if not itens:
             return None
         conversa = self.conversas.setdefault(chat_id, {"ultimo_turno": 0, "ultima_seq": 0})
-        conversa["ultimo_turno"] += 1 if texto_assistido is not None else 0
+        orfa = self._orfa_igual(chat_id, texto_assistido)
+        if orfa is not None:
+            itens = [item for item in itens if item[0] != "assistido"]
+            if not itens:
+                return MensagemRegistrada(conversa["ultimo_turno"], orfa.id, None)
+        else:
+            conversa["ultimo_turno"] += 1 if texto_assistido is not None else 0
         seq0 = conversa["ultima_seq"]
         conversa["ultima_seq"] += len(itens)
         agora = datetime.now(UTC)
@@ -217,7 +223,16 @@ class _StoreEmMemoria:
                 mensagem.expira_em = agora + timedelta(days=dias)
             self.mensagens.append(mensagem)
             ids[autor] = mensagem.id
-        return MensagemRegistrada(conversa["ultimo_turno"], ids.get("assistido"), ids.get("maria"))
+        return MensagemRegistrada(conversa["ultimo_turno"], orfa.id if orfa else ids.get("assistido"), ids.get("maria"))
+
+    def _orfa_igual(self, chat_id: str, texto_assistido: str | None) -> _MensagemEmMemoria | None:
+        """A última mensagem do chat, se for da pessoa, sem resposta da Maria depois e com o mesmo texto (#659)."""
+        if texto_assistido is None:
+            return None
+        ultima = max((m for m in self.mensagens if m.chat_id == chat_id), key=lambda m: m.seq, default=None)
+        if ultima is None or ultima.autor != "assistido" or ultima.texto_cifrado is None:
+            return None
+        return ultima if decifrar(ultima.texto_cifrado) == texto_assistido else None
 
     async def historico(self, chat_id: str) -> list[MensagemLida] | None:
         if chat_id not in self.conversas:
@@ -360,6 +375,11 @@ _INSERIR_TEXTO = """
     VALUES (%(id)s, %(texto)s, %(expira_em)s)
     ON CONFLICT (mensagem_id) DO NOTHING
 """
+_ULTIMA_MENSAGEM = """
+    SELECT m.id, m.autor, t.texto_cifrado
+      FROM mensagens m LEFT JOIN mensagens_texto t ON t.mensagem_id = m.id
+     WHERE m.chat_id = %s ORDER BY m.seq DESC LIMIT 1
+"""
 _LER_MENSAGENS = """
     SELECT m.id, m.seq, m.turno, m.autor, m.flow_id, m.criado_em, t.texto_cifrado
       FROM mensagens m LEFT JOIN mensagens_texto t ON t.mensagem_id = m.id
@@ -400,16 +420,25 @@ class _StorePostgres:
             # O chat nasce no primeiro contato; o UPDATE seguinte trava a linha, e é ele que torna o turno e a
             # sequência atômicos (duas rodadas do mesmo chat nunca recebem o mesmo número).
             await conexao.execute("INSERT INTO conversas (chat_id) VALUES (%s) ON CONFLICT (chat_id) DO NOTHING", (chat_id,))
+            # Trava a linha antes de olhar a última mensagem, para a conferência da repetição também ser atômica.
+            await conexao.execute("SELECT 1 FROM conversas WHERE chat_id = %s FOR UPDATE", (chat_id,))
+            orfa = await self._orfa_igual(conexao, chat_id, texto_assistido)
+            if orfa is not None:
+                itens = [item for item in itens if item[0] != "assistido"]
             cursor = await conexao.execute(
                 _RESERVAR,
-                {"chat_id": chat_id, "novo_turno": 1 if texto_assistido is not None else 0, "quantas": len(itens)},
+                {
+                    "chat_id": chat_id,
+                    "novo_turno": 1 if texto_assistido is not None and orfa is None else 0,
+                    "quantas": len(itens),
+                },
             )
             linha = await cursor.fetchone()
             if linha is None:
                 return None
             turno, ultima_seq = int(linha["ultimo_turno"]), int(linha["ultima_seq"])
             seq0 = ultima_seq - len(itens)
-            ids: dict[str, int] = {}
+            ids: dict[str, int] = {"assistido": orfa} if orfa is not None else {}
             for posicao, (autor, texto) in enumerate(itens, start=1):
                 cursor = await conexao.execute(
                     _INSERIR_MENSAGEM,
@@ -425,6 +454,16 @@ class _StorePostgres:
                     expira_em = datetime.now(UTC) + timedelta(days=dias) if dias is not None else None
                     await conexao.execute(_INSERIR_TEXTO, {"id": id_mensagem, "texto": cifrado, "expira_em": expira_em})
         return MensagemRegistrada(turno, ids.get("assistido"), ids.get("maria"))
+
+    async def _orfa_igual(self, conexao: Any, chat_id: str, texto_assistido: str | None) -> int | None:
+        """O id da última mensagem do chat, se for da pessoa, sem resposta da Maria depois e com o mesmo texto (#659)."""
+        if texto_assistido is None:
+            return None
+        cursor = await conexao.execute(_ULTIMA_MENSAGEM, (chat_id,))
+        ultima = await cursor.fetchone()
+        if ultima is None or ultima["autor"] != "assistido" or ultima["texto_cifrado"] is None:
+            return None
+        return int(ultima["id"]) if decifrar(ultima["texto_cifrado"]) == texto_assistido else None
 
     async def historico(self, chat_id: str) -> list[MensagemLida] | None:
         async with self._pool.connection() as conexao:
