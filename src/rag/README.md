@@ -87,7 +87,7 @@ curl http://127.0.0.1:8010/api/index/status
 
 # Ou acompanha os eventos em tempo real via Server-Sent Events (SSE):
 curl -N http://127.0.0.1:8010/api/index/stream
-```
+
 curl -X POST http://127.0.0.1:8010/api/search \
   -H 'Content-Type: application/json' \
   -d '{"consulta":"O que significa erro de CEP inválido?","limite":3}'

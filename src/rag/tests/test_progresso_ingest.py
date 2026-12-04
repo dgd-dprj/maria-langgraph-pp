@@ -83,9 +83,7 @@ class TestProgressoIngest(unittest.TestCase):
             doc_json = {
                 "openapi": "3.0.0",
                 "info": {"title": "API Teste", "version": "1.0"},
-                "paths": {
-                    "/teste": {"get": {"summary": "Endpoint teste", "responses": {"200": {"description": "OK"}}}}
-                },
+                "paths": {"/teste": {"get": {"summary": "Endpoint teste", "responses": {"200": {"description": "OK"}}}}},
             }
             (pasta / "swagger.json").write_text(json.dumps(doc_json), encoding="utf-8")
 
@@ -103,10 +101,7 @@ class TestProgressoIngest(unittest.TestCase):
         mock_embeddings = MagicMock()
         mock_embeddings.embed_documents.side_effect = lambda textos: [[0.1] * 1024 for _ in textos]
 
-        docs_falsos = [
-            Documento(id=f"doc-{i}", conteudo=f"Conteúdo do documento {i}", fonte="teste.json")
-            for i in range(1, 6)
-        ]
+        docs_falsos = [Documento(id=f"doc-{i}", conteudo=f"Conteúdo do documento {i}", fonte="teste.json") for i in range(1, 6)]
 
         recuperador = RecuperadorVerde(mock_armazenamento, mock_embeddings)
         eventos: list[ProgressoIngest] = []
@@ -114,11 +109,13 @@ class TestProgressoIngest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pasta = Path(tmp)
             (pasta / "swagger.json").write_text(
-                json.dumps({
-                    "openapi": "3.0.0",
-                    "info": {"title": "T", "version": "1"},
-                    "paths": {"/t": {"get": {"responses": {"200": {"description": "ok"}}}}},
-                }),
+                json.dumps(
+                    {
+                        "openapi": "3.0.0",
+                        "info": {"title": "T", "version": "1"},
+                        "paths": {"/t": {"get": {"responses": {"200": {"description": "ok"}}}}},
+                    }
+                ),
                 encoding="utf-8",
             )
 
