@@ -106,3 +106,26 @@ async def test_o_texto_nao_vai_para_o_log(cliente: httpx.AsyncClient, auth: dict
     assert '"evento":"historico_lido"' in saida
     for m in r.json()["mensagens"]:
         assert m["texto"] and m["texto"] not in saida
+
+
+async def test_documenta_o_historico_no_swagger_so_quando_ligado(cliente: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from maria.app import criar_app
+
+    async def documento() -> dict[str, object]:
+        app = criar_app(pre_aquecer=False)
+        async with app.router.lifespan_context(app):
+            transporte = httpx.ASGITransport(app=app, client=("127.0.0.1", 50000))
+            async with httpx.AsyncClient(transport=transporte, base_url="http://127.0.0.1:3001") as c:
+                corpo: dict[str, object] = (await c.get("/docs/json")).json()
+                return corpo
+
+    ligado = await documento()
+    operacao = ligado["paths"]["/conversas/{chatId}"]["get"]  # type: ignore[index]
+    assert operacao["tags"] == ["conversas"] and operacao["security"] == [{"bearerAuth": []}]
+    assert [(p["name"], p["in"], p["required"]) for p in operacao["parameters"]] == [("chatId", "path", True)]
+    assert {"200", "400", "401", "404", "503"} <= set(operacao["responses"])
+    assert "LER_HISTORICO" in operacao["description"]
+    mensagem = operacao["responses"]["200"]["content"]["application/json"]["schema"]["properties"]["mensagens"]["items"]["properties"]
+    assert {"autor", "turno", "texto", "textoDisponivel", "rotulos"} <= set(mensagem)
+    monkeypatch.delenv("LER_HISTORICO")
+    assert "/conversas/{chatId}" not in (await documento())["paths"]  # type: ignore[operator]
