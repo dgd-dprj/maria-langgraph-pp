@@ -19,6 +19,7 @@ import pytest
 from maria.api.pipeline import Resposta
 from maria.fluxos import ID_PESSOA_PRESA, ID_PROBLEMAS_PLANO_SAUDE, ID_VIOLENCIA_DOMESTICA, catalogo_para_classificacao
 from maria.fluxos.tipos_tykhe import TIPOS_TYKHE, TipoTykhe
+from maria.shared import redirecionamentos_db
 from maria.shared.fluxos_planejados_db import FluxoPlanejado, adicionar_planejado_de_teste, remover_planejado_de_teste
 from maria.shared.perguntas_db import PerguntaArvore, obter_perguntas_store
 
@@ -89,6 +90,7 @@ async def test_nao_identifica_nenhum_fluxo_redireciona_para_outros(cliente: http
     assert corpo["tipoCaso"] == "outros"
     assert "flowId" not in corpo
     assert corpo["tokensGastos"] == {"input": 0, "output": 0, "total": 0}
+    assert [tipo for _, tipo in redirecionamentos_db.em_memoria][-1:] == ["outros"]  # #595: conta só o tipoCaso
 
 
 async def test_identifica_fluxo_planejado_grafo_padrao_conclui(
@@ -306,6 +308,7 @@ async def test_tipo_da_tykhe_redireciona_sem_criar_atendimento(
     assert corpo["tokensGastos"], "tokensGastos sempre presente"
     get = await cliente.get(f"/atendimentos/{chat_id}", headers=auth)
     assert get.status_code == 404, "nenhum atendimento é criado na Maria"
+    assert [tipo for _, tipo in redirecionamentos_db.em_memoria][-1:] == [tipo.tipo_caso]  # #595
 
 
 async def test_catalogo_com_2_implementados_e_7_tipos_da_tykhe() -> None:

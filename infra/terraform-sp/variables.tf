@@ -73,3 +73,27 @@ variable "avisos_emails" {
   default     = []
   description = "E-mails que assinam o tópico de avisos da equipe (#577). Vazio: só o Telegram recebe."
 }
+
+variable "avisos_resumo_diario" {
+  description = "Liga o resumo diário em imagem (#587): layer do Pillow e as agendas (diária às 9h, mensal no dia 1º às 10h, de Brasília). O zip de scripts/construir_layer_pillow.sh em .build/ só é lido no apply (o plan do CI, sem o zip, não acusa drift)."
+  type        = bool
+  default     = true
+}
+
+variable "alarmes_infra" {
+  description = "Liga os alarmes de infra da produção que avisam no tópico de avisos (#583): sem tarefa, pouco espaço e CPU alta no banco."
+  type        = bool
+  default     = true
+}
+
+variable "alarme_banco_espaco_livre_gib" {
+  description = "Espaço livre do banco, em GiB, abaixo do qual o alarme dispara (#583). O banco tem 20 GiB e cresce sozinho até 100; o padrão é 20%."
+  type        = number
+  default     = 4
+}
+
+variable "alarme_banco_cpu_percentual" {
+  description = "CPU do banco, em %, acima da qual o alarme dispara depois de 10 minutos (#583)."
+  type        = number
+  default     = 80
+}

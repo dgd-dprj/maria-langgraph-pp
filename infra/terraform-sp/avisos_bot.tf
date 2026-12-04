@@ -15,8 +15,9 @@ resource "aws_secretsmanager_secret" "status_api" {
 
 data "archive_file" "avisos_bot" {
   type        = "zip"
-  source_file = "${path.module}/lambdas/avisos_bot/handler.py"
+  source_dir  = "${path.module}/lambdas/avisos_bot"
   output_path = "${path.module}/.build/avisos_bot.zip"
+  excludes    = ["__pycache__"]
 }
 
 resource "aws_iam_role" "avisos_bot" {
@@ -51,7 +52,9 @@ resource "aws_lambda_function" "avisos_bot" {
   handler          = "handler.lambda_handler"
   filename         = data.archive_file.avisos_bot.output_path
   source_code_hash = data.archive_file.avisos_bot.output_base64sha256
-  timeout          = 20
+  timeout          = 30
+  memory_size      = 256 # o painel do resumo diário (Pillow) desenha em memória
+  layers           = aws_lambda_layer_version.pillow[*].arn
 
   environment {
     variables = {
@@ -71,4 +74,85 @@ resource "aws_lambda_function_url" "avisos_bot" {
 output "avisos_bot_url" {
   value       = aws_lambda_function_url.avisos_bot.function_url
   description = "URL do webhook do bot do Telegram (setWebhook, com o secret_token)."
+}
+
+# URL com autorização NONE só responde se a política da função liberar as duas ações para qualquer um; sem isto, 403.
+resource "aws_lambda_permission" "avisos_bot_url" {
+  statement_id           = "AllowPublicFunctionUrl"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.avisos_bot.function_name
+  principal              = "*"
+  function_url_auth_type = "NONE"
+}
+
+# O provider 5.x ainda não tem a condição `lambda:InvokedViaFunctionUrl`; a defesa continua sendo o segredo do webhook e o chat_id
+# conferidos no handler (uma invocação direta sem o segredo também não responde nada).
+resource "aws_lambda_permission" "avisos_bot_invoke" {
+  statement_id  = "AllowPublicInvokeViaFunctionUrl"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.avisos_bot.function_name
+  principal     = "*"
+}
+
+# Resumo diário em imagem (#587). Ligado por padrão (é o que está aplicado em SP): layer do Pillow e as agendas (diária às 9h e mensal, no dia 1º, às 10h, de Brasília). A layer vem de `scripts/construir_layer_pillow.sh` (wheel manylinux do Python 3.12), que gera o zip em .build/ (fora do git).
+# O plan agendado do GitHub (#584) não tem o zip: `try` evita o erro e `ignore_changes` impede o falso drift. Para publicar uma versão nova da layer, rode o script e `terraform apply -replace=aws_lambda_layer_version.pillow[0]`, com OK escrito.
+# Sem a layer a Lambda segue respondendo, mas o resumo sai só em texto.
+resource "aws_lambda_layer_version" "pillow" {
+  count               = var.avisos_resumo_diario ? 1 : 0
+  layer_name          = "${var.project}-pillow"
+  filename            = "${path.module}/.build/pillow-layer.zip"
+  source_code_hash    = try(filebase64sha256("${path.module}/.build/pillow-layer.zip"), null)
+  compatible_runtimes = ["python3.12"]
+  description         = "Pillow para o painel do resumo diário (#587)."
+
+  lifecycle {
+    ignore_changes = [filename, source_code_hash]
+  }
+}
+
+resource "aws_cloudwatch_event_rule" "resumo_diario" {
+  count               = var.avisos_resumo_diario ? 1 : 0
+  name                = "${var.project}-resumo-diario-sp"
+  description         = "Resumo do dia anterior no grupo do Telegram, às 9h de Brasília (12h UTC)."
+  schedule_expression = "cron(0 12 * * ? *)"
+}
+
+resource "aws_cloudwatch_event_target" "resumo_diario" {
+  count = var.avisos_resumo_diario ? 1 : 0
+  rule  = aws_cloudwatch_event_rule.resumo_diario[0].name
+  arn   = aws_lambda_function.avisos_bot.arn
+  input = jsonencode({ resumo_diario = true })
+}
+
+resource "aws_lambda_permission" "resumo_diario" {
+  count         = var.avisos_resumo_diario ? 1 : 0
+  statement_id  = "AllowEventBridgeResumoDiario"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.avisos_bot.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.resumo_diario[0].arn
+}
+
+# Resumo do mês anterior: dia 1º de cada mês, 10h de Brasília (13h UTC; o Brasil está sem horário de verão).
+resource "aws_cloudwatch_event_rule" "resumo_mensal" {
+  count               = var.avisos_resumo_diario ? 1 : 0
+  name                = "${var.project}-resumo-mensal-sp"
+  description         = "Resumo do mês anterior no grupo do Telegram, todo dia 1º às 10h de Brasília (13h UTC)."
+  schedule_expression = "cron(0 13 1 * ? *)"
+}
+
+resource "aws_cloudwatch_event_target" "resumo_mensal" {
+  count = var.avisos_resumo_diario ? 1 : 0
+  rule  = aws_cloudwatch_event_rule.resumo_mensal[0].name
+  arn   = aws_lambda_function.avisos_bot.arn
+  input = jsonencode({ resumo_mensal = true })
+}
+
+resource "aws_lambda_permission" "resumo_mensal" {
+  count         = var.avisos_resumo_diario ? 1 : 0
+  statement_id  = "AllowEventBridgeResumoMensal"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.avisos_bot.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.resumo_mensal[0].arn
 }

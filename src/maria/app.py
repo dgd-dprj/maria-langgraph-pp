@@ -38,6 +38,7 @@ from maria.shared.fluxos_planejados_db import fechar_fluxos_planejados_store, li
 from maria.shared.logger import logger
 from maria.shared.pendentes_db import fechar_pendentes_store
 from maria.shared.perguntas_db import fechar_perguntas_store, obter_perguntas_store
+from maria.shared.redirecionamentos_db import fechar_redirecionamentos
 from maria.shared.trava import fechar_travas
 from maria.versionamento.manifesto import montar_manifesto
 from maria.versionamento.registro import carregar_meta, registrar_versoes
@@ -74,6 +75,8 @@ FINALIZADORES: tuple[Inicializador, ...] = (
     fechar_pendentes_store,
     # #453: o pool das travas por chave (criação do atendimento, próximo assunto e ponte do WhatsApp).
     fechar_travas,
+    # #595: o pool da contagem dos redirecionamentos para a Tykhe.
+    fechar_redirecionamentos,
 )
 
 

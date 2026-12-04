@@ -169,6 +169,14 @@ CASOS_APOSENTADOS: dict[str, dict[str, CasoAposentado]] = {
         **casos_dos_erros_da_api("contrato"),
         "erro-nao-tratado-500": _CAMPO_INTERNO,
         "pessoa-presa-resposta-texto-sem-opcoes-200": _PERGUNTA_DO_RG,
+        # #633 (decisão da Nicole, 2026-12-03): "preciso de ajuda" sozinho ganha a pergunta pronta, sem IA, em vez da
+        # pergunta de desambiguação gerada. O status e o formato da resposta continuam os mesmos.
+        "orquestrador-desambiguacao-200": CasoAposentado(
+            issue=633,
+            motivo="relato vago ganha a pergunta pronta, sem IA",
+            teste="tests/orquestrador/test_relato_vago.py",
+            mantem_status=True,
+        ),
     },
     "pr1": {
         **casos_dos_erros_da_api("pr1"),

@@ -6,11 +6,17 @@ name: Detectar drift de Terraform
 # coisa) impediria até um fix de bug simples de subir. Esse job só AVISA
 # (falha o check, não bloqueia nada) — quem decide quando aplicar continua
 # sendo humano.
+#
+# Issue #584 — cobre também o Terraform de São Paulo (onde está a infra viva), roda todo dia às 8h de Brasília
+# e, no SP, avisa o grupo do Telegram quando o plan mostra diferença ou falha. Só lê (plan), nunca aplica.
 on:
   push:
     branches: [develop, main]
     paths:
       - "infra/terraform/**"
+      - "infra/terraform-sp/**"
+  schedule:
+    - cron: "0 11 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -20,20 +26,58 @@ permissions:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    # #500: a Virgínia será desligada; seu plan continua rodando, mas não deixa a execução vermelha.
+    # Para voltar a falhar, apague esta linha.
+    continue-on-error: ${{ !matrix.avisa }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nome: virginia
+            diretorio: infra/terraform
+            regiao: us-east-1
+            avisa: false
+          - nome: sao-paulo
+            diretorio: infra/terraform-sp
+            regiao: sa-east-1
+            avisa: true
     defaults:
       run:
-        working-directory: infra/terraform
+        working-directory: ${{ matrix.diretorio }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_wrapper: false
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: us-east-1
+          aws-region: ${{ matrix.regiao }}
 
-      - run: terraform init
+      - run: terraform init -input=false
 
       - name: terraform plan (falha se tiver drift pendente)
-        run: terraform plan -detailed-exitcode
+        id: plan
+        run: |
+          set +e
+          terraform plan -detailed-exitcode -lock=false -input=false -out="$RUNNER_TEMP/plano.tfplan"
+          CODIGO=$?
+          echo "codigo=$CODIGO" >> "$GITHUB_OUTPUT"
+          if [ "$CODIGO" = "2" ]; then
+            terraform show -json "$RUNNER_TEMP/plano.tfplan" > "$RUNNER_TEMP/plano.json"
+          fi
+          exit "$CODIGO"
+
+      - name: Avisar o drift de São Paulo
+        if: always() && matrix.avisa && steps.plan.outputs.codigo != ''
+        continue-on-error: true
+        working-directory: .
+        env:
+          CODIGO_DO_PLAN: ${{ steps.plan.outputs.codigo }}
+          PLANO_JSON: ${{ runner.temp }}/plano.json
+          URL_DA_EXECUCAO: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          AVISOS_TOPIC_ARN: ${{ vars.AVISOS_TOPIC_ARN }}
+          AVISOS_REGIAO: sa-east-1
+        run: python3 scripts/avisar_drift.py

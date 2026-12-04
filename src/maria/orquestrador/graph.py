@@ -33,6 +33,12 @@ from maria.ia.desambiguar import CandidatoParaDesambiguar, gerar_pergunta_desamb
 from maria.ia.sumarizar import sumarizar_relato
 from maria.orquestrador import fila as _fila
 from maria.orquestrador.atalho import atalho_pela_palavra
+from maria.orquestrador.relato_vago import (
+    SEGUNDA_PERGUNTA,
+    destino_da_resposta,
+    e_numero_pessoal,
+    pergunta_para_relato_vago,
+)
 from maria.orquestrador.state import CandidatoOrquestrador, OrquestradorState
 from maria.shared import _js
 from maria.shared.atendimentos_db import obter_atendimentos_store
@@ -112,11 +118,19 @@ async def classificar(state: OrquestradorState) -> dict[str, Any]:
     pool: list[CandidatoOrquestrador] | None = state.get("candidatosRestantes")
     if pool is None and (atalho := _pelo_atalho(state, catalogo_completo)) is not None:
         return atalho
+    if pool is None and (vago := _pelo_relato_vago(state, catalogo_completo)) is not None:
+        return vago
+    # #633: a resposta à pergunta pronta, antes da IA. Daqui em diante, a pergunta pronta não vale mais.
+    limpar: dict[str, Any] = {}
+    if pool is not None and state.get("perguntaPronta"):
+        if (resposta := _depois_da_pergunta_pronta(state, catalogo_completo)) is not None:
+            return resposta
+        limpar = {"perguntaPronta": None}
     if pool is None:
         # A rota sempre manda `mensagem` no 1º invoke (`body.mensagem ?? ""`).
         pool = await buscar_candidatos(cast(str, state.get("mensagem", _js.AUSENTE)), CANDIDATOS_MAXIMOS, catalogo_completo)
     if fluxo_em_teste_liga():
-        return await _classificar_por_necessidades(state, catalogo_completo, pool)
+        return {**await _classificar_por_necessidades(state, catalogo_completo, pool), **limpar}
     resultado = await classificar_fluxos_plausiveis(texto_para_classificacao(state), pool)
     por_id: dict[str, CandidatoOrquestrador] = {c["id"]: c for c in catalogo_completo}
     # `Map.get` com um valor que não é chave devolve undefined; `dict.get` com
@@ -130,7 +144,64 @@ async def classificar(state: OrquestradorState) -> dict[str, Any]:
         "candidatosRestantes": plausiveis,
         "tokensGastosRodada": resultado.get("tokensTotal"),
         "tokensGastosConversa": _delta_tokens(resultado),
+        **limpar,
     }
+
+
+_SEM_TOKENS: dict[str, Any] = {"tokensGastosRodada": None, "tokensGastosConversa": {"input": 0, "output": 0, "total": 0}}
+
+
+def _direto(candidato: CandidatoOrquestrador, motivo: str) -> dict[str, Any]:
+    """Um destino só, sem IA: segue como o atalho (o motivo vai no campo `atalho` do log)."""
+    return {"candidatosRestantes": [candidato], "fila": None, "atalho": motivo, "perguntaPronta": None, **_SEM_TOKENS}
+
+
+def _pelo_relato_vago(state: OrquestradorState, catalogo: list[CandidatoOrquestrador]) -> dict[str, Any] | None:
+    """#633: o relato que é só uma expressão vaga da lista (`relato_vago.py`) ganha uma pergunta pronta, sem IA, e os
+    candidatos ficam só os que fazem sentido. Com um candidato só no catálogo (o outro desligado, ou a escolha direta
+    da #419), segue direto. O número sozinho que identifica a pessoa sai da `mensagem`: nunca vai para a IA."""
+    mensagem = state.get("mensagem")
+    pergunta = pergunta_para_relato_vago(mensagem)
+    if pergunta is None:
+        return None
+    if pergunta.destinos is None:
+        candidatos = list(catalogo)
+    else:
+        por_id = {c["id"]: c for c in catalogo}
+        candidatos = resolver_escolha_direta([por_id[i] for i in pergunta.destinos if i in por_id])
+    if not candidatos:
+        return None
+    if len(candidatos) == 1:
+        return {**_direto(candidatos[0], pergunta.motivo), "relatoVago": pergunta.motivo}
+    return {
+        "candidatosRestantes": candidatos,
+        "fila": None,
+        "perguntaPronta": pergunta.motivo,
+        "perguntaProntaTexto": pergunta.pergunta,
+        "relatoVago": pergunta.motivo,
+        **({"mensagem": ""} if e_numero_pessoal(mensagem) else {}),
+        **_SEM_TOKENS,
+    }
+
+
+def _depois_da_pergunta_pronta(state: OrquestradorState, catalogo: list[CandidatoOrquestrador]) -> dict[str, Any] | None:
+    """#633: a resposta à pergunta pronta, sem IA, quando dá: uma expressão do atalho (vale o destino dela, mesmo fora
+    dos candidatos: a pessoa disse o que quer), uma resposta curta que a própria pergunta conhece ("caso novo"), ou
+    vaga de novo (a 2ª pergunta, com exemplos, uma vez só). Fora disso, None: a IA classifica dentro dos candidatos."""
+    resposta = state.get("respostaDaPerguntaPronta")
+    if not isinstance(resposta, str):
+        return None
+    por_id = {c["id"]: c for c in catalogo}
+    atalho = atalho_pela_palavra(resposta)
+    if atalho is not None and atalho[0] in por_id:
+        return _direto(por_id[atalho[0]], atalho[1])
+    motivo = state.get("perguntaPronta")
+    destino = destino_da_resposta(motivo, resposta)
+    if destino is not None and destino in por_id:
+        return _direto(por_id[destino], f"resposta_{motivo}")
+    if motivo != SEGUNDA_PERGUNTA.motivo and (pergunta_para_relato_vago(resposta) is not None or e_numero_pessoal(resposta)):
+        return {"perguntaPronta": SEGUNDA_PERGUNTA.motivo, "perguntaProntaTexto": SEGUNDA_PERGUNTA.pergunta, **_SEM_TOKENS}
+    return None
 
 
 def _pelo_atalho(state: OrquestradorState, catalogo: list[CandidatoOrquestrador]) -> dict[str, Any] | None:
@@ -268,6 +339,10 @@ def somar_tokens_rodada(a: int | None, b: int | None) -> int | None:
 
 
 async def preparar_pergunta_desambiguacao(state: OrquestradorState) -> dict[str, Any]:
+    # #633: a pergunta pronta do relato vago vale uma vez, sem banco e sem IA.
+    pronta = state.get("perguntaProntaTexto")
+    if isinstance(pronta, str) and pronta:
+        return {"perguntaAtualTexto": pronta, "perguntaProntaTexto": None}
     candidatos = _js.coalesce(state.get("candidatosRestantes"), [])
     pergunta_do_banco = await buscar_pergunta_real_compartilhada(candidatos)
     # Match no banco não chama IA: devolve SÓ a pergunta, e o
@@ -291,9 +366,19 @@ async def pedir_desambiguacao(state: OrquestradorState) -> dict[str, Any]:
     # candidatosRestantes NÃO é tocado: a próxima rodada reaproveita o mesmo
     # subconjunto. `mensagem` continua acumulando SEMPRE (issue #47). Este código
     # roda depois do interrupt resolver: só o que vem ANTES dele reexecuta.
-    mensagem = f"{_js.texto_template(state.get('mensagem', _js.AUSENTE))}\n{_js.texto_template(resposta)}"
+    # #633: a resposta que é só um número que identifica a pessoa (CPF, telefone) não entra: nunca vai para a IA.
+    # Depois de um relato que era só esse número, a `mensagem` ficou vazia: a resposta entra sem a quebra de linha.
+    anterior = state.get("mensagem", _js.AUSENTE)
+    if e_numero_pessoal(resposta):
+        mensagem = _js.texto_template(anterior)
+    elif anterior == "" and state.get("perguntaPronta"):
+        mensagem = _js.texto_template(resposta)
+    else:
+        mensagem = f"{_js.texto_template(anterior)}\n{_js.texto_template(resposta)}"
+    # #633: depois da pergunta pronta, a resposta é lida antes da IA (atalho, resposta conhecida, vaga de novo).
+    pronta = {"respostaDaPerguntaPronta": resposta} if state.get("perguntaPronta") else {}
     if nova_rodada < LIMITE_RODADAS_SUMARIZACAO:
-        return {"mensagem": mensagem, "rodada": nova_rodada}
+        return {"mensagem": mensagem, "rodada": nova_rodada, **pronta}
     # A partir do limite: sumariza o que veio ANTES desta resposta; a resposta
     # atual fica fora do resumo, guardada verbatim em ultimaResposta.
     resultado = await sumarizar_relato(texto_para_classificacao(state))
@@ -304,6 +389,7 @@ async def pedir_desambiguacao(state: OrquestradorState) -> dict[str, Any]:
         "rodada": nova_rodada,
         "tokensGastosRodada": somar_tokens_rodada(state.get("tokensGastosRodada"), resultado.get("tokensTotal")),
         "tokensGastosConversa": _delta_tokens(resultado),
+        **pronta,
     }
 
 
@@ -429,6 +515,10 @@ RECOMECO: dict[str, Any] = {
     "assuntosPendentes": None,
     "tokensGastosRodada": None,
     "atalho": None,
+    "perguntaPronta": None,
+    "perguntaProntaTexto": None,
+    "respostaDaPerguntaPronta": None,
+    "relatoVago": None,
 }
 
 

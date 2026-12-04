@@ -29,7 +29,7 @@ APENADO_OK = {"encontrado": True, "situacao": "EM VPF", "tipoPreso": "CONDENADO"
 def test_origem_de_processo_achado_traz_o_sistema_e_nao_o_numero() -> None:
     campos = campos_de_log_do_fim(
         {
-            "motivoHandoff": "origem_processo_nao_suportada",
+            "motivoHandoff": "origem_outro_sistema",
             "numeroProcesso": "0000088-95.2026.8.19.0010",
             "dadosProcesso": {"encontrado": True, "id": 123, "origem": "PJe"},
         }
@@ -39,13 +39,13 @@ def test_origem_de_processo_achado_traz_o_sistema_e_nao_o_numero() -> None:
 
 def test_processo_nao_localizado_traz_o_status_do_verde() -> None:
     campos = campos_de_log_do_fim(
-        {"motivoHandoff": "origem_processo_nao_suportada", "dadosProcesso": {"encontrado": False}, "statusConsultaProcesso": 422}
+        {"motivoHandoff": "processo_nao_localizado", "dadosProcesso": {"encontrado": False}, "statusConsultaProcesso": 422}
     )
     assert campos == {"processoLocalizado": False, "statusVerdeProcesso": 422}
 
 
 def test_processo_sem_resposta_do_verde_so_diz_que_nao_localizou() -> None:
-    assert campos_de_log_do_fim({"motivoHandoff": "origem_processo_nao_suportada"}) == {"processoLocalizado": False}
+    assert campos_de_log_do_fim({"motivoHandoff": "processo_nao_localizado"}) == {"processoLocalizado": False}
 
 
 @pytest.mark.parametrize(
@@ -123,7 +123,7 @@ async def test_origem_nao_suportada_no_log(cliente: httpx.AsyncClient, auth: dic
     capsys.readouterr()
     await _pessoa_presa(cliente, auth, ["true", "0000000-00.0000.0.00.0000", "11111111111", "true", "amigo"])
     fim = _fim(capsys.readouterr().out)
-    assert (fim["statusFinal"], fim["motivoHandoff"]) == ("handoff_humano", "origem_processo_nao_suportada")
+    assert (fim["statusFinal"], fim["motivoHandoff"]) == ("handoff_humano", "origem_outro_sistema")
     assert (fim["processoLocalizado"], fim["origemProcesso"]) == (True, "e-Proc (mock)")
     assert "0000000-00.0000.0.00.0000" not in json.dumps(fim)
 

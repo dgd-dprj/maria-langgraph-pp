@@ -107,7 +107,7 @@ CENARIOS_NORMAIS: tuple[Cenario, ...] = (
             responder(PROCESSO_ORIGEM_NAO_SUPORTADA, texto="RG da pessoa presa"),
             responder(RG),
             responder("Sim"),
-            responder("amigo", status="handoff_humano", metadados__motivoHandoff="origem_processo_nao_suportada"),
+            responder("amigo", status="handoff_humano", metadados__motivoHandoff="origem_outro_sistema"),
         ),
     ),
     Cenario(

@@ -83,3 +83,11 @@ class OrquestradorState(TypedDict, total=False):
     # #553: o motivo do atalho por palavra (o relato era só uma palavra da lista, e a IA não foi chamada). Vai no log da
     # rota, sem a mensagem. None quando a classificação foi pela IA.
     atalho: str | None
+    # #633: o motivo da pergunta pronta que a Maria fez (o relato era vago), enquanto espera a resposta; volta a None
+    # quando a resposta é lida. `perguntaProntaTexto` é o texto, usado uma vez pela pergunta de desambiguação.
+    perguntaPronta: str | None
+    perguntaProntaTexto: str | None
+    # A resposta à pergunta pronta, lida antes da IA (atalho, resposta conhecida, vaga de novo).
+    respostaDaPerguntaPronta: Any
+    # #633: o motivo da 1ª pergunta pronta da conversa, para o log do desfecho (medir o relato vago). Nunca a mensagem.
+    relatoVago: str | None

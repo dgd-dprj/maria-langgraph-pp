@@ -117,3 +117,51 @@ jobs:
             --secret-id "maria-langgraph-pp-${AMBIENTE}/app" --region "$AWS_REGION" \
             --query SecretString --output text > "$SEGREDO"
           python3 scripts/conferir_token_verde.py --ambiente "$AMBIENTE" --segredo "$SEGREDO"
+
+  # #582: aviso no grupo do Telegram (tópico SNS de avisos, #577) com o resultado do deploy. Não bloqueia nem muda o
+  # resultado do deploy: `continue-on-error` no job e `if: always()` para avisar também quando algo falha. Sem
+  # `AVISOS_TOPIC_ARN` (variável do repositório), não avisa. Só nome do passo, commit, PR e link: nada de segredo.
+  avisar:
+    needs: [test, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: read
+      actions: read # lista os passos da execução para dizer qual falhou
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Descobrir o passo que falhou e o PR de origem
+        id: contexto
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PASSO=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
+            --jq '[.jobs[] | select(.conclusion == "failure") | (.steps[] | select(.conclusion == "failure") | .name)][0] // ""' || true)
+          PR=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0] | "\(.number)\t\(.title)"' 2>/dev/null || true)
+          echo "passo=$(printf '%s' "$PASSO" | tr -d '\r\n')" >> "$GITHUB_OUTPUT"
+          echo "pr_numero=$(printf '%s' "$PR" | cut -f1 | tr -d '\r\n')" >> "$GITHUB_OUTPUT"
+          echo "pr_titulo=$(printf '%s' "$PR" | cut -f2- | tr -d '\r\n')" >> "$GITHUB_OUTPUT"
+
+      - name: Avisar o resultado do deploy
+        env:
+          AMBIENTE: release
+          COMMIT_SHA: ${{ github.sha }}
+          RESULTADO_TESTE: ${{ needs.test.result }}
+          RESULTADO_DEPLOY: ${{ needs.deploy.result }}
+          PASSO_QUE_FALHOU: ${{ steps.contexto.outputs.passo }}
+          PR_NUMERO: ${{ steps.contexto.outputs.pr_numero }}
+          PR_TITULO: ${{ steps.contexto.outputs.pr_titulo }}
+          URL_DA_EXECUCAO: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          AVISOS_TOPIC_ARN: ${{ vars.AVISOS_TOPIC_ARN }}
+          AVISOS_REGIAO: ${{ env.AWS_REGION }}
+        run: python3 scripts/avisar_deploy.py

@@ -49,7 +49,8 @@ O último passo do `verificar-token-verde.yml` publica o aviso (renovação ou f
 - Token do bot e `chat_id` ficam no segredo `maria-langgraph-pp-avisos/telegram` (JSON com `token` e `chat_id`), gravado com `aws secretsmanager put-secret-value`; nunca no código, no Terraform nem no GitHub.
 - A mensagem leva só ambiente, resultado, expiração, etapa e link da execução; nunca token, client id nem corpo do Verde.
 - Para avisar de outro problema, chame `avisos.publicar(...)`; para um destino novo, assine o tópico.
-- **A Maria também avisa (#579, só produção):** `src/maria/shared/avisos_equipe.py` publica no mesmo tópico quando o Verde falha de vez (401, 403, 5xx ou sem resposta nas 3 tentativas) e quando um atendimento termina no humano por `erro_interno`, `falha_cadastro`, `falha_encaminhamento` ou `falha_envio_email`. No máximo 1 aviso a cada 30 min por tipo (o seguinte conta as ocorrências) e um aviso "Verde voltou ao normal". Só com `AVISOS_TOPIC_ARN` e `MARIA_AMBIENTE=producao`; o release não avisa. Nunca leva `chatId` nem dado do assistido.
+- **A Maria também avisa (#579, só produção):** `src/maria/shared/avisos_equipe.py` publica no mesmo tópico quando um atendimento termina no humano por `erro_interno`, `falha_cadastro`, `falha_encaminhamento` ou `falha_envio_email`. No máximo 1 aviso a cada 30 min por tipo (o seguinte conta as ocorrências). **O Verde fora do ar não avisa na hora** (decisão do Icaro em 2026-12-03: ele sempre volta e o aviso virava ruído): a falha aparece como `falha_infra_verde` nos erros do sistema do resumo diário e do mensal, e `/status` continua mostrando o Verde. Só com `AVISOS_TOPIC_ARN` e `MARIA_AMBIENTE=producao`; o release não avisa. Nunca leva `chatId` nem dado do assistido.
+- **Aviso de deploy (#582):** o último job (`avisar`) de `deploy-prod.yml` e `deploy-release.yml` roda com `if: always()` e `continue-on-error: true` e publica "Deploy da produção/release concluído" (commit, tag `sha-<commit>`, PR de origem e link) ou "falhou"/"cancelado" (com o nome do passo que falhou, lido da API de Actions). `scripts/avisar_deploy.py` só monta e publica: nada de segredo. Sem a variável `AVISOS_TOPIC_ARN`, não avisa. A mensagem de rollback ("Produção voltou para <tag>", com `TAG_DO_ROLLBACK`) já existe, mas o disparo manual do rollback continua fora desta issue.
 - Teste do canal: `workflow_dispatch` com `testar_aviso`.
 
 ## Erros: distinguir "não encontrado" de "token/infra quebrado" — issue #112
@@ -174,7 +175,29 @@ Usado pelo subgrafo `src/maria/subgrafos/cadastro_pessoa/` quando o CPF informad
 
 ## Comando `/status` no Telegram (issue #581)
 
-No grupo "Monitoramento Maria CRC", `/status` responde se a produção, o banco e o Verde estão de pé. A Lambda do bot (`infra/terraform-sp/lambdas/avisos_bot/`) só atende com o segredo do webhook e o `chat_id` do grupo certos; chama `/health` e `GET /status/dependencias` (Bearer `STATUS_API_KEY`, rota que não existe sem a chave). O Verde é consultado só por `GET /autenticacao/token/status` (leitura), com cache de 30 s. A resposta leva só ✅/❌ e texto fixo. Rollout: ver o cabeçalho de `infra/terraform-sp/avisos_bot.tf` (apply em duas etapas, `setWebhook` pelo Ícaro).
+No grupo "Monitoramento Maria CRC", `/status` responde se a produção, o banco e o Verde estão de pé (desde 2026-11-30 a parcial do dia é só do `/hoje`; o resumo diário da #587 usa a mesma consulta, com `?dia=`). A Lambda do bot (`infra/terraform-sp/lambdas/avisos_bot/`) só atende com o segredo do webhook e o `chat_id` do grupo certos; chama `/health` e `GET /status/dependencias` (Bearer `STATUS_API_KEY`, rota que não existe sem a chave). O Verde é consultado por duas leituras sem dado de pessoa, com cache de 30 s: `GET /plantao/vigente` (prova que a API responde de verdade; lista vazia também é 200) e `GET /autenticacao/token/status` (token válido, com a data de expiração e os dias que faltam). A resposta leva só ✅/❌ e texto fixo. Rollout: ver o cabeçalho de `infra/terraform-sp/avisos_bot.tf` (apply em duas etapas, `setWebhook` pelo Ícaro).
+
+### Comando `/hoje` (issue #595)
+
+No mesmo grupo, `/hoje` mostra a parcial do dia (desde 00:00 de Brasília): atendimentos iniciados, por assunto, situação, destino, atendimento humano por motivo, erros do sistema e tokens. A Lambda chama `GET /status/hoje` (mesma `STATUS_API_KEY`), que lê só agregados (`GROUP BY`) de `atendimentos`; `chat_id`, texto e dado de pessoa nunca saem do banco. "Pessoas" são atendimentos iniciados: quem volta no mesmo dia com outro `chatId` conta de novo. Erros do sistema: `erro_interno`, `falha_cadastro`, `falha_encaminhamento`, `falha_envio_email` e `falha_infra_verde`. **Voltaram para a Tykhe:** o orquestrador devolve `redirecionado` + `tipoCaso` sem criar atendimento, então isso só existia no log. Desde a #595 cada redirecionamento grava uma linha em `redirecionamentos_tykhe` com **só a data e o `tipoCaso`** (sem `chatId`, relato ou `idUsuario`; falha ao gravar nunca atrapalha a resposta), e a parcial mostra a contagem por `tipoCaso`. A tabela é criada no primeiro redirecionamento depois do deploy; antes disso a contagem é zero.
+
+### Painel em imagem: `/status`, `/hoje`, `/ontem`, `/mes` e os resumos agendados (issue #587)
+
+Cada comando tem um papel: `/status` é só a **saúde da infra** (Produção, Banco, Verde e a validade do token), em texto e rápido; `/hoje` (parcial do dia), `/ontem` (dia anterior fechado) e `/mes` (mês anterior fechado) saem como **imagem de painel** no visual do Visor Maria (tema claro, fonte Archivo, cartões e barras), com a legenda em texto. Duas agendas do EventBridge mandam sozinhas: **todo dia às 9h** o resumo de ontem e **todo dia 1º às 10h** o do mês anterior (horário de Brasília; 12h e 13h UTC), cada um com o comparativo contra o período anterior (anteontem; mês anterior).
+
+`GET /status/hoje` devolve a parcial de hoje; com `?dia=AAAA-MM-DD` ou `?mes=AAAA-MM`, o período fechado de Brasília (parâmetro mal escrito, no futuro, ou `dia` junto com `mes`: 400). A Lambda do bot desenha o PNG com Pillow (`painel.py`, sem Bedrock: os números são os do banco) e envia por `sendPhoto`. Sem o Pillow na Lambda, tudo sai em texto. A layer do Pillow e as agendas ficam desligadas por padrão (`avisos_resumo_diario = false`): `scripts/construir_layer_pillow.sh` gera o zip (cerca de 8 MB) e o apply é só com `-target` e OK escrito. Só contagens: nenhum dado de assistido entra na imagem.
+
+### Aviso de drift do Terraform de SP (issue #584)
+
+O `terraform-drift.yml` agora roda o `plan` (só leitura, `-lock=false`, nunca aplica) da Virgínia e de SP, por push e todo dia às 8h de Brasília. No SP, `scripts/avisar_drift.py` publica no tópico de avisos: **Drift no Terraform de SP** quando o plan tem diferença (contagem por ação e endereço dos recursos, sem chave nem valor) e **o plan falhou** quando ele não termina; plan limpo não avisa. A Virgínia (legado) segue só falhando o check. O papel OIDC precisa ler os recursos de SP; se faltar permissão, o aviso diário será o "plan falhou".
+
+### Alarmes de infra no grupo (issue #583)
+
+Três alarmes do CloudWatch de produção em SP publicam no tópico de avisos, na entrada em alarme e na volta ao normal: **Produção sem tarefa rodando** (`api-prod-sp` com 0 tarefas por 5 minutos), **Banco de produção com pouco espaço** (livre abaixo de `alarme_banco_espaco_livre_gib`, padrão 4 GiB) e **Banco de produção com CPU alta** (acima de `alarme_banco_cpu_percentual`, padrão 80%, por 10 minutos). O orçamento de US$ 20 do ECR também publica no tópico. A política do tópico deixa só o CloudWatch e o Budgets da própria conta publicarem. A Lambda do Telegram entende o JSON do alarme e o texto do Budgets. Apply só por `-target` e com OK escrito.
+
+### Respostas aos comandos em silêncio (issue #613)
+
+A resposta do bot a `/status`, `/hoje`, `/ontem` e `/mes` sai com `disable_notification=true` (sem som nem vibração no grupo). Os resumos agendados (9h e dia 1º, 10h) e os alertas do tópico seguem com notificação normal. Vale depois do apply da Lambda `avisos-bot-sp`.
 
 ## RDS Proxy tem allowlist própria — achado configurando o Grafana (issue #83)
 

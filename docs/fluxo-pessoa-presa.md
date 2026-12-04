@@ -11,7 +11,7 @@ Quem busca informação/encaminhamento sobre alguém que está presa (geralmente
 ```
 1. [opcional] "Pode me contar a situação com suas palavras?"        ← só se EXTRACAO_LIVRE_IA=true (desligado por padrão)
 2. "Você tem o número do processo?"           (sim/não)
-     sim → 3. "Qual o número do processo?"     (texto) → consulta Verde (informativo, não bloqueia)
+     sim → 3. "Qual o número do processo?"     (texto) → formato CNJ (#624) → consulta Verde (informativo, não bloqueia)
      não → pula pro passo 4
 4. "Qual o RG da pessoa presa? Pode escrever só os números ou com pontos e traço. Exemplo: …" (texto; #475)
      ponto, traço e espaços saem antes de conferir (#343): "12.345.678-9" vale como "123456789"
@@ -56,7 +56,11 @@ Mesmo racional de `docs/fluxo-violencia-domestica.md`: a Tykhe consome este flux
 A conclusão (`concluir`, em `src/maria/fluxos/pessoa_presa/graph.py`) checa, nesta ordem:
 
 1. **Sem número de processo** (`temProcesso === false`) → `handoff_humano`, motivo `sem_numero_processo`. Mesmo com RG/nome/parentesco todos ok — sem processo não tem como acompanhar a situação de verdade (issue #49).
-2. **Processo com origem não suportada** (`dadosProcesso.origem !== "SEEU"`) → `handoff_humano`, motivo `origem_processo_nao_suportada`. Só processos de origem **SEEU** são resolvidos pelo bot; qualquer outra origem (ou processo não encontrado) cai aqui (issue #51). A mensagem depende do caso (#341/#352, decisão de 2026-11-03, sem mudar o motivo): quando o Verde responde que não achou o número (400, 404 ou 422), a pessoa ouve "Não consegui localizar esse número de processo no sistema. Vou encaminhar seu atendimento pra equipe conferir com você."; com outra origem, falha de infra (#239) ou `dados` sem `id`, continua a mensagem de origem não tratada.
+2. **Processo que não é resolvido pelo bot** (#51, #341/#352; **desde a #624** o motivo se divide em três, e `origem_processo_nao_suportada` deixou de ser emitido). Só processos de origem **SEEU** são resolvidos pelo bot; o fallback é sempre `handoff_humano`:
+   - `origem_outro_sistema`: o Verde achou o processo e `dadosProcesso.origem !== "SEEU"` (PJe, DCP…). Mensagem: "o processo informado tem uma origem que ainda não consigo tratar por aqui".
+   - `processo_nao_localizado`: o Verde respondeu que não achou o número (400, 404 ou 422). Mensagem: "Não consegui localizar esse número de processo no sistema…" (decisão da Nicole, 2026-11-03).
+   - `falha_infra_verde`: o Verde não respondeu (erro, 5xx, demora além do prazo) ou devolveu `dados` sem `id` (#239). Sem `mensagemFinal`: vale a mensagem genérica de encaminhamento, que não fala em origem. Sem consulta (pergunta do número pulada), o motivo é `sem_numero_processo`.
+   - **Número do processo (#624):** antes de consultar, a Maria tira o que não é dígito e, com 20 dígitos, monta o formato CNJ `NNNNNNN-DD.AAAA.J.TR.OOOO` que o Verde espera (o 400 do Verde é "fora do padrão"). Se não fechar 20 dígitos, pergunta **uma vez** de novo, sem consultar o Verde; na 2ª vez o número segue como digitado e o Verde decide. O log traz só quantos dígitos havia (evento `processo_recusado_formato`).
 3. **Processo que não é da pessoa do RG** (issue #558, decisão do Icaro de 2026-11-26) → `handoff_humano`, `destino: atendimento_humano`, motivo `processo_nao_vinculado_ao_rg`. A Maria chama `GET /caso/consultar-casos-pessoa/{idPessoa}` (o `idPessoa` vem do `POST /apenado`) e confere se o número do processo informado (só dígitos) ou o `id` do processo consultado está entre os `numeroProcesso`/`idProcesso` dos casos. Se não está, a pessoa **não é avisada do motivo**: vale a mensagem genérica de encaminhamento. Sem número de processo, sem `idPessoa` ou com a consulta de casos falhando (infra do Verde), a conferência é pulada e o fluxo segue como antes (evento de log `processo_rg_nao_conferido`). O log traz só o resultado e a contagem de casos.
 4. **Situação ou regime fora do permitido** → `handoff_humano`, motivo `dados_pessoa_nao_atendidos` (issue #57):
    - `situacao` precisa estar em: `ATIVO`, `RESDOM`, `TRABALHO EXTRAMURO`, `BAIXA HOSPITALAR`, `VPF`, `VPF/TRABALHO EXTRAMURO`, `VPF/ATIVIDADE EDUCACIONAL`, `ABERTO/DOMICÍLIO COVID-19` (comparado sem prefixo `"EM "`, que o Verde usa de forma inconsistente).

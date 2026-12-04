@@ -130,3 +130,24 @@ def test_erro_do_telegram_falha_a_invocacao_sem_expor_o_token(monkeypatch: pytes
         handler.enviar(TOKEN_FICTICIO, "-100123", "oi")
     assert "HTTP 401" in str(erro.value) and TOKEN_FICTICIO not in str(erro.value)
     assert erro.value.__cause__ is None
+
+
+def test_alarme_do_cloudwatch_vira_aviso_em_portugues_com_link_e_volta_ao_normal() -> None:
+    handler = _carregar_handler()
+    alarme = {
+        "AlarmName": "Produção sem tarefa rodando",
+        "AlarmDescription": "O serviço api-prod-sp ficou 5 minutos sem tarefa.",
+        "NewStateValue": "ALARM",
+        "StateChangeTime": "2026-11-30T18:00:00.000+0000",
+    }
+    texto = handler.formatar(handler.converter(json.dumps(alarme)))
+    assert texto.startswith("🚨 Produção sem tarefa rodando") and "api-prod-sp" in texto
+    assert "Ambiente: produção" in texto and "alarmsV2:alarm/Produ%C3%A7%C3%A3o" in texto
+    volta = handler.formatar(handler.converter(json.dumps({**alarme, "NewStateValue": "OK"})))
+    assert volta.startswith("ℹ️ Produção sem tarefa rodando: voltou ao normal")
+
+
+def test_texto_do_budgets_chega_ao_grupo_sem_ser_json() -> None:
+    handler = _carregar_handler()
+    texto = handler.formatar(handler.converter("AWS Budgets: gasto do ECR passou de 100% do limite."))
+    assert texto.startswith("⚠️ Orçamento da AWS") and "passou de 100%" in texto

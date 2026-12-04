@@ -51,6 +51,7 @@ from maria.shared import _js
 from maria.shared._js import AUSENTE
 from maria.shared.atendimentos_db import AtendimentosStore, obter_atendimentos_store
 from maria.shared.pendentes_db import Situacao, obter_pendentes_store
+from maria.shared.redirecionamentos_db import registrar_redirecionamento
 from maria.shared.trava import trava
 
 MENSAGEM_NAO_IDENTIFICADO = (
@@ -154,6 +155,7 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             tipoCaso="outros",
             tokensGastosTotal=0,
         )
+        await registrar_redirecionamento("outros")
         return Resposta(200, _resposta_redirecionada(chat_id, tipo_tykhe_por_caso("outros"), None))
 
     config: Any = {"configurable": {"thread_id": f"orquestrador:{chat_id}"}}
@@ -192,6 +194,8 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             tokensGastosTotal=tokens_rodada,
             rodada=rodada,
             **({} if etapa is AUSENTE else {"etapa": etapa}),
+            # #633: a pergunta pronta do relato vago, sem IA. Só o motivo, nunca a mensagem.
+            **({"perguntaPronta": resultado["perguntaPronta"]} if resultado.get("perguntaPronta") else {}),
         )
         return Resposta(
             200,
@@ -233,7 +237,9 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             tokensGastosTotal=tokens_rodada,
             rodada=rodada,
             **no_log_pendentes,
+            **({"relatoVago": resultado["relatoVago"]} if resultado.get("relatoVago") else {}),
         )
+        await registrar_redirecionamento("outros")
         return Resposta(200, _com_pendentes(_resposta_redirecionada(chat_id, tipo_tykhe_por_caso("outros"), tokens_conversa), pendentes))
 
     tipo = tipo_tykhe_por_id(flow_id)
@@ -252,7 +258,10 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             **no_log_pendentes,
             # #553: o atalho por palavra decidiu, sem IA. Só o motivo, nunca a mensagem.
             **({"atalho": resultado["atalho"]} if resultado.get("atalho") else {}),
+            # #633: a conversa começou com um relato vago (o motivo da pergunta pronta).
+            **({"relatoVago": resultado["relatoVago"]} if resultado.get("relatoVago") else {}),
         )
+        await registrar_redirecionamento(tipo.tipo_caso)
         return Resposta(200, _com_pendentes(_resposta_redirecionada(chat_id, tipo, tokens_conversa), pendentes))
 
     fluxo = await buscar_fluxo(flow_id)
@@ -278,6 +287,8 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
         **no_log_pendentes,
         # #553: o atalho por palavra decidiu, sem IA. Só o motivo, nunca a mensagem.
         **({"atalho": resultado["atalho"]} if resultado.get("atalho") else {}),
+        # #633: a conversa começou com um relato vago (o motivo da pergunta pronta).
+        **({"relatoVago": resultado["relatoVago"]} if resultado.get("relatoVago") else {}),
     )
     # O gasto da triagem vira o ponto de partida do acumulador do fluxo (#35).
     # #442: os dados da 1ª chamada, com o que vier nesta por cima (a Tykhe pode mandar de novo).
@@ -373,6 +384,7 @@ async def _atender_assunto_guardado(
             **no_log_pendentes,
         )
         tipo = tipo_tykhe_por_caso(cast(TipoCasoTykhe, tipo_caso))
+        await registrar_redirecionamento(tipo.tipo_caso)
         return Resposta(200, _com_pendentes(_resposta_redirecionada(chat_id, tipo, tokens_conversa), pendentes))
 
     flow_id = escolhido.get("flowId")
@@ -573,6 +585,7 @@ async def _abrir_guardado(ctx: Contexto, chat_id: str, assunto: str) -> Resposta
             evento="assunto_guardado_redirecionado",
             tipoCaso=tipo_caso,
         )
+        await registrar_redirecionamento(tipo_caso)
         corpo = _resposta_redirecionada(assunto, tipo_tykhe_por_caso(cast(TipoCasoTykhe, tipo_caso)), None)
         corpo["chatId"] = assunto
         return Resposta(200, corpo)
@@ -625,6 +638,7 @@ async def _abrir_proximo_assunto(ctx: Contexto, origem: str, so_posicao: int | N
                 tipoCaso=tipo_caso,
                 posicao=posicao,
             )
+            await registrar_redirecionamento(tipo_caso)
             corpo = _resposta_redirecionada(novo, tipo_tykhe_por_caso(cast(TipoCasoTykhe, tipo_caso)), None)
             corpo["chatId"] = novo
             # #493: só os que ainda não foram abertos nem encaminhados, inclusive os abertos fora da ordem.

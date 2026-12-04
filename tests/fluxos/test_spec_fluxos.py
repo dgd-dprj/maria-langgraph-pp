@@ -196,7 +196,11 @@ ARESTAS_PP = {
     ("pedirConfirmaNome", "naoConfirmado"),
     ("pedirConfirmaNome", "prepararPerguntaParentesco"),
     ("pedirLivre", "prepararPerguntaTemProcesso"),
-    ("pedirNumeroProcesso", "consultarProcesso"),
+    # #624: a topologia de pessoa presa passou a normalizar o número do processo antes de consultar o Verde.
+    ("pedirNumeroProcesso", "normalizarNumeroProcesso"),
+    ("normalizarNumeroProcesso", "consultarProcesso"),
+    ("normalizarNumeroProcesso", "prepararPerguntaProcessoInvalido"),
+    ("prepararPerguntaProcessoInvalido", "pedirNumeroProcesso"),
     ("pedirParentesco", "concluir"),
     ("pedirParentesco", "identificarAssistido"),
     # #438: escolheu o filho na pergunta "qual deles": volta para perguntar se é a mãe ou o pai.
@@ -344,12 +348,12 @@ async def test_3_rg_none_gravado_pelo_rg_invalido_nao_sobrevive_ao_passo() -> No
     assert (await f.estado())["rg"] is None
 
 
-async def test_3_tem_processo_null_pula_e_cai_em_origem_nao_suportada() -> None:
+async def test_3_tem_processo_null_pula_e_cai_em_sem_numero_processo() -> None:
     # Achado 6 do inventário: `temProcesso: null` não é `=== false`, e não há
-    # dadosProcesso, então o desfecho é origem_processo_nao_suportada.
+    # dadosProcesso, então o desfecho é sem_numero_processo (#624; antes, origem_processo_nao_suportada).
     _, perguntas, r = await _conversa(obter_pp(), {"temProcesso": None}, ["11111111111", "Sim", "amigo"])
     assert perguntas[0]["pergunta"] == TEXTO_RG
-    assert r["motivoHandoff"] == "origem_processo_nao_suportada"
+    assert r["motivoHandoff"] == "sem_numero_processo"
 
 
 async def test_3_numero_processo_null_pula_e_consulta_vazio() -> None:
@@ -824,8 +828,8 @@ async def test_3_rg_none_do_rg_invalido_nao_vai_para_os_metadados() -> None:
 
 
 # ---- #341/#352: processo que o Verde não acha não ouve "origem" ----------------------
-# Decisão da Nicole (2026-11-03): o motivo continua origem_processo_nao_suportada (o
-# contrato com a Tykhe não muda); só a mensagem troca, nos três códigos de "não achei".
+# Decisão da Nicole (2026-11-03): a mensagem troca, nos três códigos de "não achei". #624: o motivo também é
+# próprio (`processo_nao_localizado`; antes, `origem_processo_nao_suportada`).
 
 PP_ATE_O_FIM = [*PP_COM, "123456", "Sim", "amigo"]
 
@@ -837,7 +841,7 @@ async def test_341_processo_nao_localizado_troca_so_a_mensagem(verde_real: Trans
     _verde(verde_real, rotas)
     f, _, r = await _conversa(obter_pp(), {}, PP_ATE_O_FIM)
     assert r["statusFinal"] == "handoff_humano"
-    assert r["motivoHandoff"] == "origem_processo_nao_suportada"
+    assert r["motivoHandoff"] == "processo_nao_localizado"
     assert r["mensagemFinal"] == MENSAGEM_HANDOFF_PROCESSO_NAO_LOCALIZADO
     # O status fica no estado e não vai para os metadados que a Tykhe recebe.
     assert (await f.estado())["statusConsultaProcesso"] == status
@@ -849,7 +853,7 @@ async def test_341_origem_diferente_de_seeu_continua_com_a_mensagem_de_origem(ve
     rotas[("GET", "/processo/consultar/")] = (200, {"dados": {**PROCESSO, "origem": "e-Proc"}})
     _verde(verde_real, rotas)
     _, _, r = await _conversa(obter_pp(), {}, PP_ATE_O_FIM)
-    assert r["motivoHandoff"] == "origem_processo_nao_suportada"
+    assert r["motivoHandoff"] == "origem_outro_sistema"
     assert r["mensagemFinal"] == MENSAGEM_HANDOFF_ORIGEM_NAO_SUPORTADA
 
 
@@ -859,10 +863,11 @@ async def test_341_origem_diferente_de_seeu_continua_com_a_mensagem_de_origem(ve
     ids=["falha_de_infra", "dados_sem_id"],
 )
 async def test_341_fora_da_decisao_continua_como_hoje(verde_real: TransporteFalso, rota: tuple[int, object]) -> None:
-    # Falha de infra é da #239; dados sem id não entrou na decisão de 03/11.
+    # Falha de infra é da #239; dados sem id não entrou na decisão de 03/11. #624: sem resposta útil do Verde, o motivo
+    # é `falha_infra_verde` e a mensagem é a do encaminhamento padrão (não fala em origem).
     rotas = _rotas_pp()
     rotas[("GET", "/processo/consultar/")] = rota
     _verde(verde_real, rotas)
     _, _, r = await _conversa(obter_pp(), {}, PP_ATE_O_FIM)
-    assert r["motivoHandoff"] == "origem_processo_nao_suportada"
-    assert r["mensagemFinal"] == MENSAGEM_HANDOFF_ORIGEM_NAO_SUPORTADA
+    assert r["motivoHandoff"] == "falha_infra_verde"
+    assert r.get("mensagemFinal") is None

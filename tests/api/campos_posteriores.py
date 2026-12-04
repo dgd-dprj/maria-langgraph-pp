@@ -40,6 +40,9 @@ CAMPOS_DE_LOG_POSTERIORES: dict[str, CampoPosterior] = {
     "digitosRg": _LOG_457,
     # #553: o motivo do atalho por palavra na linha "orquestrador: fluxo identificado".
     "atalho": CampoPosterior(issue=553, teste="tests/api/test_orquestrador_atalho.py"),
+    # #633: o motivo da pergunta pronta para relato vago (na pergunta enviada e no desfecho).
+    "perguntaPronta": CampoPosterior(issue=633, teste="tests/api/test_orquestrador_relato_vago.py"),
+    "relatoVago": CampoPosterior(issue=633, teste="tests/api/test_orquestrador_relato_vago.py"),
 }
 
 
