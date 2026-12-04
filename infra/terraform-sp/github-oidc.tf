@@ -41,7 +41,7 @@ data "aws_iam_policy_document" "github_actions_deploy_sp" {
   statement {
     sid       = "LerSegredosDoEmailNudeconNoPlan"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.email_nudecon.arn, aws_secretsmanager_secret.email_nudecon_prod.arn]
+    resources = [aws_secretsmanager_secret.email_nudecon.arn, aws_secretsmanager_secret.email_nudecon_prod.arn, aws_secretsmanager_secret.mensagens.arn]
   }
   # #577: o último passo do verificar-token-verde.yml publica o aviso da equipe neste tópico.
   statement {

@@ -1,0 +1,108 @@
+"""#653: o histórico de uma conversa pela API: desligado por padrão, protegido pela chave, texto decifrado e tom por mensagem."""
+
+from __future__ import annotations
+
+from itertools import count
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+
+from maria.api.conversa import aguardar_gravacoes
+from maria.fluxos import ID_PESSOA_PRESA
+from maria.shared import conversa_db
+
+BASE = "/atendimentos"
+_ids = count(1)
+
+
+@pytest.fixture(autouse=True)
+async def _ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MENSAGENS_CHAVE_CIFRA", Fernet.generate_key().decode())
+    monkeypatch.setenv("GRAVAR_CONVERSA", "true")
+    monkeypatch.setenv("LER_HISTORICO", "true")
+    monkeypatch.delenv("CLASSIFICAR_TOM", raising=False)
+    monkeypatch.delenv("MOCK_SENTIMENTO", raising=False)
+    await conversa_db.fechar_conversa_store()
+
+
+async def _conversa(cliente: httpx.AsyncClient, auth: dict[str, str]) -> str:
+    chat_id = f"teste-653-{next(_ids)}"
+    assert (await cliente.post(BASE, json={"chatId": chat_id, "flowId": ID_PESSOA_PRESA}, headers=auth)).status_code == 200
+    assert (await cliente.post(f"{BASE}/respostas", json={"chatId": chat_id, "resposta": "true"}, headers=auth)).status_code == 200
+    await aguardar_gravacoes()
+    return chat_id
+
+
+async def test_devolve_a_conversa_em_ordem_com_texto_e_autor(cliente: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    chat_id = await _conversa(cliente, auth)
+    r = await cliente.get(f"/conversas/{chat_id}", headers=auth)
+    assert r.status_code == 200
+    corpo = r.json()
+    assert corpo["chatId"] == chat_id
+    mensagens = corpo["mensagens"]
+    assert [(m["seq"], m["autor"], m["turno"]) for m in mensagens] == [(1, "maria", 0), (2, "assistido", 1), (3, "maria", 1)]
+    assert mensagens[1]["texto"] == "true" and mensagens[1]["textoDisponivel"] is True
+    assert all(m["criadoEm"] and m["rotulos"] == [] for m in mensagens)
+
+
+async def test_traz_o_tom_junto_da_mensagem(cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLASSIFICAR_TOM", "true")
+    monkeypatch.setenv("MOCK_SENTIMENTO", "vulneravel,relata")
+    chat_id = await _conversa(cliente, auth)
+    mensagens = (await cliente.get(f"/conversas/{chat_id}", headers=auth)).json()["mensagens"]
+    assert mensagens[0]["rotulos"] == [] and mensagens[2]["rotulos"] == []
+    assert [(x["emocao"], x["violencia"]) for x in mensagens[1]["rotulos"]] == [("vulneravel", "relata")]
+
+
+async def test_sem_chave_de_cifra_na_gravacao_o_texto_fica_indisponivel(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MENSAGENS_CHAVE_CIFRA")
+    chat_id = await _conversa(cliente, auth)
+    mensagens = (await cliente.get(f"/conversas/{chat_id}", headers=auth)).json()["mensagens"]
+    assert len(mensagens) == 3 and all(m["texto"] is None and m["textoDisponivel"] is False for m in mensagens)
+
+
+async def test_chat_sem_conversa_gravada_da_404(cliente: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    assert (await cliente.get("/conversas/nao-existe-653", headers=auth)).status_code == 404
+
+
+async def test_sem_a_chave_da_api_da_401(cliente: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    chat_id = await _conversa(cliente, auth)
+    assert (await cliente.get(f"/conversas/{chat_id}")).status_code == 401
+
+
+async def test_desligado_por_padrao_a_rota_nao_existe(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("LER_HISTORICO")
+    from maria.app import criar_app
+
+    app = criar_app(pre_aquecer=False)
+    async with app.router.lifespan_context(app):
+        transporte = httpx.ASGITransport(app=app, client=("127.0.0.1", 50000))
+        async with httpx.AsyncClient(transport=transporte, base_url="http://127.0.0.1:3001") as c:
+            assert (await c.get("/conversas/qualquer", headers=auth)).status_code == 404
+
+
+async def test_falha_do_banco_vira_503_sem_detalhe(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def quebrado() -> None:
+        raise RuntimeError("segredo-do-banco")
+
+    monkeypatch.setattr(conversa_db, "_obter_store", quebrado)
+    r = await cliente.get("/conversas/qualquer", headers=auth)
+    assert r.status_code == 503 and "segredo-do-banco" not in r.text
+    assert "segredo-do-banco" not in capsys.readouterr().out
+
+
+async def test_o_texto_nao_vai_para_o_log(cliente: httpx.AsyncClient, auth: dict[str, str], capsys: pytest.CaptureFixture[str]) -> None:
+    chat_id = await _conversa(cliente, auth)
+    capsys.readouterr()
+    r = await cliente.get(f"/conversas/{chat_id}", headers=auth)
+    saida = capsys.readouterr().out
+    assert '"evento":"historico_lido"' in saida
+    for m in r.json()["mensagens"]:
+        assert m["texto"] and m["texto"] not in saida
