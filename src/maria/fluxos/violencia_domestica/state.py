@@ -32,6 +32,8 @@ class ViolenciaDomesticaState(TypedDict, total=False):
     numeroProcesso: str | None
     dadosProcesso: DadosProcesso | None
     tentativasProcesso: int | None
+    # #635: a consulta do processo segue em segundo plano; o resultado entra no `concluir`.
+    consultaProcessoPendente: bool | None
     querTentarNovamenteProcesso: bool | None
     digitouProcessoDireto: bool | None
     temRegistroOcorrencia: bool | None
