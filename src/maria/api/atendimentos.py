@@ -45,7 +45,8 @@ from maria.orquestrador.graph import (
 from maria.shared import _js
 from maria.shared._js import AUSENTE, numero_js
 from maria.shared.atendimentos_db import ConclusaoAtendimento, obter_atendimentos_store
-from maria.shared.avisos_equipe import avisar_handoff_por_erro
+from maria.shared.avisos_equipe import avisar_handoff_inesperado
+from maria.shared.motivos_handoff import garantir_motivo_do_handoff
 from maria.shared.pendentes_db import obter_pendentes_store
 from maria.shared.respostas import normalizar_resposta, resposta_eh_nao, resposta_eh_sim
 from maria.shared.trava import trava
@@ -246,7 +247,7 @@ async def _criar_ou_retomar(
     return Resposta(200, corpo, {"Location": f"/atendimentos/{chat_id}"})
 
 
-async def _registrar_rodada(fluxo_id: str, chat_id: str, interrupt: Any, resultado: Mapping[str, Any], log: LogRequisicao) -> None:
+async def _registrar_rodada(fluxo_id: str, chat_id: str, interrupt: Any, resultado: dict[str, Any], log: LogRequisicao) -> None:
     """Log da pergunta enviada ou do desfecho e, no desfecho, a gravação em
     `atendimentos` (#83, #90, #92). Mesmo trecho na criação e na resposta."""
     if interrupt is not None:
@@ -261,6 +262,7 @@ async def _registrar_rodada(fluxo_id: str, chat_id: str, interrupt: Any, resulta
             tokensGastosTotal=resultado.get("perguntaAtualTokensTotal"),
         )
         return
+    garantir_motivo_do_handoff(resultado)  # todo atendimento humano tem motivo; sem um conhecido, `inesperado`
     status_final = resultado.get("statusFinal")
     destino = destino_do_log(fluxo_id, status_final, resultado)
     # `status="concluido"` é o de develop (o atendimento terminou) e fica, porque os painéis contam por ele. #457: o
@@ -279,7 +281,7 @@ async def _registrar_rodada(fluxo_id: str, chat_id: str, interrupt: Any, resulta
         **(campos_de_log_do_fim(resultado) if fluxo_id == ID_PESSOA_PRESA else {}),
     )
     if status_final == "handoff_humano":
-        avisar_handoff_por_erro(fluxo_id, resultado.get("motivoHandoff"))  # #579: só motivo de erro, só produção
+        avisar_handoff_inesperado(fluxo_id, resultado.get("motivoHandoff"))  # só `inesperado`, só produção
     if _js.verdadeiro(status_final):
         conclusao: dict[str, Any] = {"statusFinal": status_final}
         for chave, valor in (
