@@ -37,6 +37,7 @@ data "aws_iam_policy_document" "exec_secrets" {
     resources = [
       aws_secretsmanager_secret.app.arn,
       aws_secretsmanager_secret.email_nudecon.arn,
+      aws_secretsmanager_secret.mensagens.arn,
     ]
   }
 }
@@ -68,6 +69,8 @@ resource "aws_ecs_task_definition" "api" {
       # Só "release" exato liga os fluxos em teste (maria/fluxos/__init__.py). Vem do environment (#482).
       { name = "MARIA_AMBIENTE", value = local.maria_ambiente },
       { name = "VERDE_SEGREDO_ID", value = aws_secretsmanager_secret.app.arn },
+      # #649: grava a conversa inteira só no release (a produção não tem esta variável). Sem CLASSIFICAR_TOM.
+      { name = "GRAVAR_CONVERSA", value = "true" },
     ]
     secrets = concat([
       for k in [
@@ -78,6 +81,8 @@ resource "aws_ecs_task_definition" "api" {
       ], [
       for k in ["EMAIL_NUDECON_URL", "EMAIL_NUDECON_API_KEY"] :
       { name = k, valueFrom = "${aws_secretsmanager_secret.email_nudecon.arn}:${k}::" }
+      ], [
+      { name = "MENSAGENS_CHAVE_CIFRA", valueFrom = "${aws_secretsmanager_secret.mensagens.arn}:MENSAGENS_CHAVE_CIFRA::" }
     ])
     logConfiguration = {
       logDriver = "awslogs"
