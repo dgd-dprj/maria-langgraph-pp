@@ -46,21 +46,24 @@ def test_um_aviso_a_cada_30_minutos_por_tipo_e_a_contagem_no_seguinte(producao: 
     assert producao[0]["severidade"] == "erro" and producao[0]["dados"] == {"Chamada": "apenado"}
 
 
-@pytest.mark.parametrize("motivo", ["erro_interno", "falha_cadastro", "falha_encaminhamento", "falha_envio_email"])
-def test_handoff_por_erro_publica(motivo: str, producao: list[dict[str, Any]]) -> None:
-    assert av.avisar_handoff_por_erro("fluxo-x", motivo)
-    assert producao[0]["dados"] == {"Motivo": motivo, "Fluxo": "fluxo-x"}
+def test_handoff_inesperado_publica_so_motivo_e_fluxo(producao: list[dict[str, Any]]) -> None:
+    assert av.avisar_handoff_inesperado("fluxo-x", "inesperado")
+    assert producao[0]["dados"] == {"Motivo": "inesperado", "Fluxo": "fluxo-x"}
+    assert CHAT_ID_FICTICIO not in json.dumps(producao)
 
 
-@pytest.mark.parametrize("motivo", ["falha_infra_verde", "rg_nao_encontrado", "nome_nao_confirmado", None])
-def test_handoff_de_negocio_ou_do_verde_nao_publica(motivo: str | None, producao: list[dict[str, Any]]) -> None:
-    assert not av.avisar_handoff_por_erro("fluxo-x", motivo)
+@pytest.mark.parametrize(
+    "motivo", ["erro_interno", "falha_cadastro", "falha_infra_verde", "rg_nao_encontrado", "origem_outro_sistema", "", None]
+)
+def test_outros_motivos_nao_publicam(motivo: str | None, producao: list[dict[str, Any]]) -> None:
+    assert not av.avisar_handoff_inesperado("fluxo-x", motivo)
     assert producao == []
 
 
-def test_a_mensagem_nao_leva_dado_do_assistido(producao: list[dict[str, Any]]) -> None:
-    av.avisar_handoff_por_erro("fluxo-x", "erro_interno")
-    assert CHAT_ID_FICTICIO not in json.dumps(producao)
+def test_inesperado_repetido_agrupa_na_janela(producao: list[dict[str, Any]]) -> None:
+    assert av.avisar_handoff_inesperado("fluxo-x", "inesperado")
+    assert not av.avisar_handoff_inesperado("fluxo-y", "inesperado")
+    assert len(producao) == 1
 
 
 def test_erro_do_sns_nao_levanta_e_nao_vaza_a_mensagem(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
