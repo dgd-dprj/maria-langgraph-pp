@@ -4,7 +4,7 @@ Contexto: [`../../docs/infra-sa-east-1.md`](../../docs/infra-sa-east-1.md). Issu
 
 ## Nunca
 
-- `terraform apply` sem `-target` explícito e sem OK escrito do Ícaro, nesta conversa, para aquele alvo. O CI só faz `plan`.
+- `terraform apply` sem `-target` explícito e sem OK escrito do Ícaro, nesta conversa, para aquele alvo. O CI faz `plan`; só a esteira de staging aplica (#687, com aprovação e trava), nunca produção.
 - Alterar `infra/terraform/` (a Virgínia) ou escrever no state dele ou no do stack antigo (`aws-fargate-v2`): este root é **separado**, com state próprio.
 - Apagar ou destruir recurso da Virgínia: a Virgínia só sai depois que São Paulo estiver validada (blue/green).
 - Colocar valor real de segredo no `.tf` ou no state; o valor entra por `aws secretsmanager put-secret-value`.

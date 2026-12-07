@@ -9,6 +9,7 @@ Contexto completo: [`README.md`](README.md) e [`docs/`](docs/). Fluxo de contrib
 - Logar CPF, RG, nome ou endereço de pessoa presa/vítima de violência doméstica em texto plano — são dados sensíveis (LGPD, categoria especial pra vítima de violência). Logs de negócio usam `chatId`/`fluxoId` pra correlação, nunca o dado em si.
 - Commitar fonte de diagrama (`.mmd`, `.eraser`) ou o `.png` gerado — só a URL pública do bucket de docs entra em markdown (ver seção Diagramas abaixo).
 - Rodar `terraform apply` sem `-target` explícito fora de uma sessão claramente autorizada pro escopo inteiro.
+  - **Exceção (#687):** o apply de `infra/terraform-sp/` pela esteira de staging (`terraform-apply-staging.yml`), com a aprovação do Ícaro no environment `infra-staging` e a trava de produção/compartilhados/`delete`. Fora dela, a regra vale ([`docs/infra-apply-staging.md`](docs/infra-apply-staging.md)).
 
 ## Sempre
 

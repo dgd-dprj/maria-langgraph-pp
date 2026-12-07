@@ -1,0 +1,144 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "StateEmS3SoDoTerraformSP",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": "arn:aws:s3:::maria-tfstate-185327115563/maria-langgraph-pp/sa-east-1-*"
+    },
+    {
+      "Sid": "StateListarBucket",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::maria-tfstate-185327115563"
+    },
+    {
+      "Sid": "LockDoState",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"],
+      "Resource": "arn:aws:dynamodb:us-east-1:185327115563:table/maria-tf-lock"
+    },
+    {
+      "Sid": "ServicosDoRootDeSaoPaulo",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:*",
+        "ecs:*",
+        "ecr:*",
+        "elasticloadbalancing:*",
+        "rds:*",
+        "secretsmanager:*",
+        "logs:*",
+        "cloudwatch:*",
+        "sns:*",
+        "lambda:*",
+        "events:*",
+        "budgets:*",
+        "application-autoscaling:*"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": { "aws:RequestedRegion": "sa-east-1" }
+      }
+    },
+    {
+      "Sid": "GlobaisSoLeitura",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:Get*",
+        "cloudfront:List*",
+        "cloudfront:UpdateDistribution",
+        "cloudfront:TagResource",
+        "ecr:GetAuthorizationToken",
+        "iam:Get*",
+        "iam:List*",
+        "budgets:ViewBudget",
+        "sts:GetCallerIdentity"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "IamSoDosPapeisDaMariaQueNaoSaoDeProducao",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:UpdateRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy"
+      ],
+      "Resource": "arn:aws:iam::185327115563:role/maria-langgraph-pp-*"
+    },
+    {
+      "Sid": "PassRoleSoParaEcsELambda",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::185327115563:role/maria-langgraph-pp-*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": ["ecs-tasks.amazonaws.com", "lambda.amazonaws.com"]
+        }
+      }
+    },
+    {
+      "Sid": "NegarProducaoPapeisESegredos",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreateRole",
+        "iam:UpdateRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:PassRole"
+      ],
+      "Resource": [
+        "arn:aws:iam::185327115563:role/maria-langgraph-pp-prod-*",
+        "arn:aws:iam::185327115563:role/maria-langgraph-pp-github-actions"
+      ]
+    },
+    {
+      "Sid": "NegarEscritaNoServiceDeProducao",
+      "Effect": "Deny",
+      "Action": ["ecs:UpdateService", "ecs:DeleteService", "ecs:CreateService"],
+      "Resource": "arn:aws:ecs:sa-east-1:185327115563:service/*/api-prod-sp"
+    },
+    {
+      "Sid": "NegarEscritaNosSegredosDeProducao",
+      "Effect": "Deny",
+      "Action": [
+        "secretsmanager:PutSecretValue",
+        "secretsmanager:UpdateSecret",
+        "secretsmanager:DeleteSecret",
+        "secretsmanager:RestoreSecret"
+      ],
+      "Resource": "arn:aws:secretsmanager:sa-east-1:185327115563:secret:maria-langgraph-pp-prod/*"
+    },
+    {
+      "Sid": "NegarApagarRecursoCompartilhado",
+      "Effect": "Deny",
+      "Action": [
+        "rds:DeleteDBInstance",
+        "rds:DeleteDBProxy",
+        "rds:DeleteDBSubnetGroup",
+        "rds:ModifyDBInstance",
+        "ec2:DeleteVpc",
+        "ec2:DeleteSubnet",
+        "ec2:DeleteNatGateway",
+        "ec2:DeleteSecurityGroup",
+        "elasticloadbalancing:DeleteLoadBalancer",
+        "elasticloadbalancing:DeleteListener",
+        "ecs:DeleteCluster",
+        "ecr:DeleteRepository",
+        "cloudfront:DeleteDistribution"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

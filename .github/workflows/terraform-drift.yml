@@ -11,7 +11,8 @@ name: Detectar drift de Terraform
 # e, no SP, avisa o grupo do Telegram quando o plan mostra diferença ou falha. Só lê (plan), nunca aplica.
 on:
   push:
-    branches: [develop, main]
+    # #687: não roda mais na develop (só staging, onde o apply automático também vive, e main).
+    branches: [staging, main]
     paths:
       - "infra/terraform/**"
       - "infra/terraform-sp/**"
