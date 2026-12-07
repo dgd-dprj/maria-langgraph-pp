@@ -27,6 +27,9 @@ MotivoHandoffPessoaPresa = Literal[
     # #394 (decisão da Nicole, 2026-11-12): três RGs recusados pelo formato. Valor novo no contrato; a Tykhe
     # encaminha pelo `destino`, como nos outros handoffs.
     "rg_formato_invalido",
+    # #558 (decisão do Ícaro, 2026-11-26): o processo encontrado não é da pessoa do RG. Faltava aqui e virava
+    # `inesperado` desde a #639 (#671).
+    "processo_nao_vinculado_ao_rg",
 ]
 
 

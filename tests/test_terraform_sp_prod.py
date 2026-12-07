@@ -28,6 +28,16 @@ def test_a_producao_em_sp_roda_com_maria_ambiente_producao_fixo() -> None:
     assert valores == ['"producao"']
 
 
+def test_a_producao_nao_grava_nem_le_a_conversa_antes_do_ripd() -> None:
+    """#649 (LGPD): gravar texto de conversa na produção só depois do RIPD e da base legal aprovados pelo encarregado
+    da DPRJ. Sem estas variáveis, o código deixa a gravação, o histórico e o classificador desligados (padrão), e a
+    produção pode receber o código da `staging` sem gravar nada. Quem tirar esta trava precisa citar a aprovação."""
+    proibidas = ("GRAVAR_CONVERSA", "LER_HISTORICO", "CLASSIFICAR_TOM", "MENSAGENS_CHAVE_CIFRA", "aws_secretsmanager_secret.mensagens")
+    for arquivo in (SP / "prod.tf", VIRGINIA / "ecs.tf"):
+        texto = _texto(arquivo)
+        assert [p for p in proibidas if p in texto] == [], f"{arquivo} liga a gravação da conversa (#649)"
+
+
 def test_o_service_de_producao_nasce_sem_tasks_e_sem_trocar_o_trafego() -> None:
     prod = _texto(SP / "prod.tf")
     padrao = re.search(r'variable "prod_desired_count"\s*\{[^}]*default\s*=\s*(\d+)', prod)
