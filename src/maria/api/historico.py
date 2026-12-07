@@ -39,6 +39,7 @@ def _mensagem(m: MensagemLida) -> dict[str, Any]:
                 "violencia": r.violencia,
                 "modelo": r.modelo,
                 "versaoPrompt": r.versao_prompt,
+                "tom": r.tom,
                 "criadoEm": r.criado_em.isoformat() if r.criado_em else None,
             }
             for r in m.rotulos

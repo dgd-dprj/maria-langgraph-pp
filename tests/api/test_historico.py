@@ -53,6 +53,7 @@ async def test_traz_o_tom_junto_da_mensagem(cliente: httpx.AsyncClient, auth: di
     mensagens = (await cliente.get(f"/conversas/{chat_id}", headers=auth)).json()["mensagens"]
     assert mensagens[0]["rotulos"] == [] and mensagens[2]["rotulos"] == []
     assert [(x["emocao"], x["violencia"]) for x in mensagens[1]["rotulos"]] == [("vulneravel", "relata")]
+    assert mensagens[1]["rotulos"][0]["tom"] is None  # o classificador ainda não preenche o número (#662)
 
 
 async def test_sem_chave_de_cifra_na_gravacao_o_texto_fica_indisponivel(
