@@ -302,6 +302,14 @@ Fase 1b do multi-fluxo (decisões da Nicole de 2026-11-09 e 2026-11-10). **Na pr
 
 **Não registre nada disso como "a Maria não achou a pessoa".** Registre com o horário exato. Pelo horário, dá para conferir nos logs se a consulta ao Verde falhou por autenticação ou infraestrutura.
 
+### Quando o Verde demora (desde a #344, 2026-12-07)
+
+**Antes:** se o Verde não respondia, a Maria esperava 30 s e tentava de novo, até três vezes. A resposta saía depois de até 90 s, e quem chama a Maria desiste aos 30 s: **a conversa parava sem mensagem nenhuma**. Em 07/12, isso aconteceu 17 vezes na produção, das 8h às 10h30.
+
+**Agora:** a consulta ao Verde inteira termina em até **25 s**. Se o prazo acaba, a Maria não tenta de novo e encaminha para o atendimento humano, com a mesma mensagem da tabela acima (em pessoa presa, "Não consegui confirmar os dados da pessoa presa…"). As novas tentativas continuam só para as falhas rápidas (token recusado ou erro do Verde).
+
+**O que conferir:** não dá para deixar o Verde lento de propósito. Se, num caso, a Maria demorar a responder depois do RG ou do CPF, anote o horário e **quanto tempo a resposta levou**. O esperado é uma mensagem em menos de 30 s, mesmo com o Verde lento. **Conversa parada sem resposta depois do RG ou do CPF é defeito:** registre com o horário.
+
 ### Durante uma manutenção do Verde
 
 > **Registrado em 2026-10-23 (#308):** a equipe do Verde vai fazer manutenção preventiva, **sem data confirmada**. Durante a manutenção, as consultas ao Verde falham, e a Maria mostra as mesmas mensagens das tabelas acima.
@@ -309,7 +317,7 @@ Fase 1b do multi-fluxo (decisões da Nicole de 2026-11-09 e 2026-11-10). **Na pr
 - **Antes de começar uma rodada de teste,** confirme com o Ícaro se há manutenção anunciada para aquele horário.
 - **Se o teste cair dentro de uma manutenção anunciada,** não registre como defeito. Anote o horário e "durante a manutenção do Verde", e repita o caso depois que ela terminar.
 - **Fora de uma manutenção anunciada,** a falha continua valendo: registre com o horário exato, como acima.
-- **Para quem confere nos logs:** manutenção costuma aparecer como erro de serviço (5xx) ou tempo esgotado. **Uma recusa de autenticação (401) não é manutenção**: é o token do Verde, vencido, revogado ou trocado sem o container ter sido reiniciado. Em 2026-10-22 e 23, a falha em produção foi 401 do começo ao fim.
+- **Para quem confere nos logs:** manutenção costuma aparecer como erro de serviço (5xx) ou tempo esgotado (`tipoErro` `timeout`, desde a #344). **Uma recusa de autenticação (401) não é manutenção**: é o token do Verde, vencido, revogado ou trocado sem o container ter sido reiniciado. Em 2026-10-22 e 23, a falha em produção foi 401 do começo ao fim.
 
 ## 5. O que não é defeito novo
 
@@ -352,7 +360,7 @@ Não precisa escrever relatos a mais: basta anotar os que você já escreveu par
 
 Com o horário de um caso, conferir no CloudWatch, no grupo `/ecs/maria-langgraph-pp-release/api`, **só com contagens**:
 
-- `filter evento = 'verde_chamada' | stats count(*) by resultado, tipoErro`: `sucesso` é o esperado; `auth_ou_infra` indica token ou rede;
+- `filter evento = 'verde_chamada' | stats count(*) by resultado, tipoErro`: `sucesso` é o esperado; `auth_ou_infra` indica token ou rede; `timeout` (desde a #344) indica que o Verde não respondeu no prazo;
 - `filter level >= 40 | stats count(*) by msg`: avisos e erros no período.
 
 Não é preciso ler o conteúdo das mensagens, e elas não devem ser lidas.

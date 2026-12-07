@@ -11,6 +11,10 @@ Fidelidade a develop que não é óbvia (spec do módulo integracoes, #219):
   do corpo. Nos três POST, o corpo é lido FORA do retry, como em develop: um
   timeout lendo o corpo nunca reenvia um encaminhamento ou um cadastro. Nos seis
   GET, a leitura fica dentro do retry (divergência aceita).
+- Correção da #344 (janela das correções, depois da régua): a chamada inteira,
+  com as novas tentativas, cabe em PRAZO_TOTAL_VERDE_S (25 s), abaixo do corte de
+  30 s do CloudFront; o prazo estourado não é tentado de novo e sai no log como
+  `tipoErro: "timeout"`. As novas tentativas ficam para as falhas rápidas.
 - URLs montadas à mão, com `true`/`false` e escape igual ao encodeURIComponent.
 """
 
@@ -23,6 +27,7 @@ import os
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, NotRequired, TypedDict, cast
 from urllib.parse import quote
@@ -64,6 +69,13 @@ VERDE_SEGREDO_ID = os.environ.get("VERDE_SEGREDO_ID", "")
 INTERVALO_RECARGA_TOKEN_S = 30.0
 _ultima_recarga_token = 0.0
 TENTATIVAS_RETRY_VERDE = 3
+# Issue #344: quem chama a Maria (CloudFront da produção) desiste aos 30 s. A chamada ao Verde inteira, somadas
+# as tentativas, termina em até 25 s, e cada tentativa tem o prazo que sobrar (no máximo TIMEOUT_VERDE_S). Uma
+# nova tentativa só começa se sobrarem pelo menos PRAZO_MINIMO_DA_TENTATIVA_S.
+PRAZO_TOTAL_VERDE_S = 25.0
+PRAZO_MINIMO_DA_TENTATIVA_S = 2.0
+# O fim do prazo total da chamada em andamento (relógio do loop), lido por `_requisicao`.
+_fim_do_prazo_total: ContextVar[float | None] = ContextVar("fim_do_prazo_total_verde", default=None)
 
 MENSAGEM_MOCK = "[verde] VERDE_JWT_TOKEN ausente — modo mock (dev local)"
 # #497: sentinelas do mock da pessoa pelo CPF que fecham a conta dos dígitos verificadores.
@@ -151,44 +163,63 @@ class ResultadoChamadaVerde:
     falha_infra: bool = False
 
 
+def _eh_prazo_estourado(erro: Exception) -> bool:
+    """O prazo da tentativa (asyncio) ou o de abrir a conexão (httpx) estourou."""
+    return isinstance(erro, (TimeoutError, httpx.TimeoutException))
+
+
 async def chamar_verde_com_retry(chamada: str, montar_requisicao: Callable[[], Awaitable[httpx.Response]]) -> ResultadoChamadaVerde:
-    """401/403/5xx e exceções (rede, timeout) são retentados até 3 vezes, sem
-    espera; 404/422 saem na primeira tentativa. `res` vem na falha de negócio e
+    """401/403/5xx e falhas rápidas de rede são retentadas até 3 vezes, sem
+    espera, enquanto houver prazo total (#344); 404/422 saem na primeira
+    tentativa. O prazo estourado não é retentado: esperar de novo só levaria a
+    resposta para depois do corte de quem chama. `res` vem na falha de negócio e
     na última falha de infra por status, nunca numa exceção."""
-    for tentativa in range(1, TENTATIVAS_RETRY_VERDE + 1):
-        inicio = _agora_ms()
-        try:
-            res = await montar_requisicao()
-            duracao_ms = _agora_ms() - inicio
-            if res.is_success:
-                return ResultadoChamadaVerde(ok=True, res=res)
-            if not _eh_auth_ou_infra(res.status_code):
-                _log_http_nao_ok(chamada, res.status_code, duracao_ms)
-                return ResultadoChamadaVerde(ok=False, res=res, falha_infra=False)
-            _log_http_nao_ok(
-                chamada, res.status_code, duracao_ms, tentativa=tentativa, tentativasRestantes=TENTATIVAS_RETRY_VERDE - tentativa
-            )
-            if tentativa == TENTATIVAS_RETRY_VERDE:
-                return ResultadoChamadaVerde(ok=False, res=res, falha_infra=True)
-            await res.aclose()
-            if res.status_code == 401:
-                await recarregar_token_verde()
-        except Exception as erro:
-            duracao_ms = _agora_ms() - inicio
-            logger.error(
-                f"[verde] {chamada}: falha na chamada (tentativa {tentativa})",
-                **contexto_atual(),
-                err=erro,
-                evento="verde_chamada",
-                chamada=chamada,
-                resultado="erro",
-                duracaoMs=duracao_ms,
-                tentativa=tentativa,
-                tipoErro="auth_ou_infra",
-            )
-            if tentativa == TENTATIVAS_RETRY_VERDE:
-                return ResultadoChamadaVerde(ok=False, falha_infra=True)
-    return ResultadoChamadaVerde(ok=False, falha_infra=True)  # inalcançável, como em develop
+    loop = asyncio.get_running_loop()
+    fim = loop.time() + PRAZO_TOTAL_VERDE_S
+    marca = _fim_do_prazo_total.set(fim)
+    try:
+        for tentativa in range(1, TENTATIVAS_RETRY_VERDE + 1):
+            inicio = _agora_ms()
+            try:
+                res = await montar_requisicao()
+                duracao_ms = _agora_ms() - inicio
+                if res.is_success:
+                    return ResultadoChamadaVerde(ok=True, res=res)
+                if not _eh_auth_ou_infra(res.status_code):
+                    _log_http_nao_ok(chamada, res.status_code, duracao_ms)
+                    return ResultadoChamadaVerde(ok=False, res=res, falha_infra=False)
+                ultima = tentativa == TENTATIVAS_RETRY_VERDE or fim - loop.time() < PRAZO_MINIMO_DA_TENTATIVA_S
+                _log_http_nao_ok(
+                    chamada,
+                    res.status_code,
+                    duracao_ms,
+                    tentativa=tentativa,
+                    tentativasRestantes=0 if ultima else TENTATIVAS_RETRY_VERDE - tentativa,
+                )
+                if ultima:
+                    return ResultadoChamadaVerde(ok=False, res=res, falha_infra=True)
+                await res.aclose()
+                if res.status_code == 401:
+                    await recarregar_token_verde()
+            except Exception as erro:
+                duracao_ms = _agora_ms() - inicio
+                estourou = _eh_prazo_estourado(erro)
+                logger.error(
+                    f"[verde] {chamada}: falha na chamada (tentativa {tentativa})",
+                    **contexto_atual(),
+                    err=erro,
+                    evento="verde_chamada",
+                    chamada=chamada,
+                    resultado="erro",
+                    duracaoMs=duracao_ms,
+                    tentativa=tentativa,
+                    tipoErro="timeout" if estourou else "auth_ou_infra",
+                )
+                if estourou or tentativa == TENTATIVAS_RETRY_VERDE or fim - loop.time() < PRAZO_MINIMO_DA_TENTATIVA_S:
+                    return ResultadoChamadaVerde(ok=False, falha_infra=True)
+        return ResultadoChamadaVerde(ok=False, falha_infra=True)  # inalcançável, como em develop
+    finally:
+        _fim_do_prazo_total.reset(marca)
 
 
 # --- Requisição com o prazo do AbortSignal -------------------------------------
@@ -211,12 +242,16 @@ def _requisicao(
     metodo: str, url: str, *, com_accept: bool, corpo: object = AUSENTE, ler_corpo: bool
 ) -> Callable[[], Awaitable[httpx.Response]]:
     """Uma tentativa, com o próprio prazo de 30 s (o AbortSignal é criado por
-    tentativa em develop). Com `ler_corpo` (os GET), o corpo de uma resposta 2xx é
-    lido aqui, dentro do retry. Sem ele (os POST), a resposta volta em modo stream
-    e o corpo é lido depois, fora do retry, sob o mesmo prazo."""
+    tentativa em develop), cortado pelo prazo total da chamada (#344). Com
+    `ler_corpo` (os GET), o corpo de uma resposta 2xx é lido aqui, dentro do
+    retry. Sem ele (os POST), a resposta volta em modo stream e o corpo é lido
+    depois, fora do retry, sob o mesmo prazo."""
 
     async def montar() -> httpx.Response:
         prazo = asyncio.get_running_loop().time() + TIMEOUT_VERDE_S
+        fim_total = _fim_do_prazo_total.get()
+        if fim_total is not None:
+            prazo = min(prazo, fim_total)
         cliente = obter_cliente_http()
         conteudo = None if corpo is AUSENTE else _js.json_stringify(corpo).encode("utf-8")
         requisicao = cliente.build_request(
