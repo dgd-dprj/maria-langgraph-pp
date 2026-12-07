@@ -111,11 +111,11 @@ async def test_rotulo_so_com_a_flag_do_tom(cliente: httpx.AsyncClient, auth: dic
     assert len(_store().rotulos) == 0, "sem CLASSIFICAR_TOM não há rótulo"
 
     monkeypatch.setenv("CLASSIFICAR_TOM", "true")
-    monkeypatch.setenv("MOCK_SENTIMENTO", "vulneravel,relata")
+    monkeypatch.setenv("MOCK_SENTIMENTO", "1")
     await cliente.post(f"{BASE}/respostas", json={"chatId": chat_id, "resposta": "11111111111"}, headers=auth)
     await aguardar_gravacoes()
     rotulos = [r for _, r in _store().rotulos]
-    assert len(rotulos) == 1 and (rotulos[0].emocao, rotulos[0].violencia) == ("vulneravel", "relata")
+    assert len(rotulos) == 1 and (rotulos[0].emocao, rotulos[0].violencia, rotulos[0].tom) == (None, None, 1)
 
 
 async def test_orquestrador_grava_no_primeiro_contato(
