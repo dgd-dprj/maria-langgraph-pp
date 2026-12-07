@@ -70,7 +70,7 @@ Todas ficam no `.env` (carregado no boot) ou no ambiente. Sem `DATABASE_URL`, tu
 | `LER_HISTORICO` | ausente | Com `true`, liga `GET /conversas/:chatId` (mesma `API_KEY`): o histórico gravado da conversa, com o texto decifrado e o tom de cada mensagem (#653). Sem ela a rota não existe (404). **Não ligar em produção** antes das decisões de LGPD da #649 |
 | `CLASSIFICAR_TOM` | ausente | Com `true` (e a gravação ligada), classifica em segundo plano a emoção e a violência de cada mensagem do assistido no Bedrock (#649). O rótulo só orienta o humano e o relatório |
 | `TOM_MODEL_ID` | `qwen.qwen3-32b-v1:0` | Modelo do Bedrock (sa-east-1) da classificação de tom (#649) |
-| `MOCK_SENTIMENTO` | `normal,nenhuma` | Com `APP_ENV=test`, o rótulo `emocao,violencia` que a classificação simulada devolve (#649) |
+| `MOCK_SENTIMENTO` | `normal,nenhuma` | Com `APP_ENV=test`, o rótulo `emocao,violencia[,tom]` que a classificação simulada devolve; `tom` de 1 a 5, padrão 3 (#649, #664) |
 | `MOCK_CLASSIFICACAO_FLOWID` | ausente | Com `APP_ENV=test`, o fluxo que a classificação simulada escolhe. Sem ela, o relato vai para `outros` |
 | `MOCK_CLASSIFICACAO_FLOWIDS` | ausente | Com `APP_ENV=test`, vários ids separados por vírgula: simula um relato ambíguo (desambiguação) |
 | `MOCK_NECESSIDADES` | ausente | Com `APP_ENV=test` e `MARIA_AMBIENTE=release`, a lista (JSON) de necessidades que a classificação do multi-fluxo simulada devolve: ids ou objetos com `id`, `evidencia` e `urgente` (#435). Sem ela, vale o sentido de `MOCK_CLASSIFICACAO_FLOWID(S)` |

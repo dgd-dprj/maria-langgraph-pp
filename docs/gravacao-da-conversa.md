@@ -21,7 +21,7 @@ A ligação com `atendimentos` é por `chat_id` (junção), não por chave estra
 - **O relato não se perde quando a Maria falha (#659):** com erro 500 ou exceção, a mensagem da pessoa é gravada sozinha, no mesmo `chat_id`. Se a Tykhe repetir a mesma mensagem logo depois, a nova rodada reaproveita essa mensagem (a resposta da Maria entra no mesmo turno) em vez de duplicar; só vale quando a última mensagem do chat é da pessoa e tem o mesmo texto, então um "sim" repetido de propósito, com a Maria respondendo no meio, continua sendo duas mensagens. Respostas 4xx não gravam.
 - Cada rodada (fala da pessoa e resposta da Maria) é uma transação só, com o turno reservado no banco.
 - Sem `MENSAGENS_CHAVE_CIFRA`, a mensagem é gravada e o texto não.
-- Com `CLASSIFICAR_TOM=true`, a mensagem da pessoa vai ao Bedrock (sa-east-1) sem e-mail nem números longos, e o rótulo é gravado. O rótulo só orienta o humano e o relatório; a Maria não muda o que diz por causa dele.
+- Com `CLASSIFICAR_TOM=true`, a mensagem da pessoa vai ao Bedrock (sa-east-1) sem e-mail nem números longos, e o rótulo é gravado, com emoção, violência e o número do tom (1 a 5, prompt `v2`, #664). O rótulo só orienta o humano e o relatório; a Maria não muda o que diz por causa dele.
 - `MENSAGENS_RETENCAO_DIAS` define quando o texto pode ser apagado (a mensagem e o rótulo ficam). Sem a variável, nada expira. Nada roda sozinho: `apagar_textos_expirados` só apaga quando alguém a chama.
 
 ## Ler o histórico (#653)
