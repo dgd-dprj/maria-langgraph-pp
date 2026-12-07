@@ -9,7 +9,7 @@ Guarda cada mensagem do assistido e da Maria, uma linha por mensagem, para o Vis
 | `conversas` | uma linha por `chatId`, criada no primeiro contato (inclusive no orquestrador); guarda o contador atômico de turno e sequência |
 | `mensagens` | id próprio por mensagem, `chat_id` (chave estrangeira de `conversas`), `autor` (`assistido`, `maria`, `humano`), `turno`, `seq`, `flow_id` |
 | `mensagens_texto` | o texto, **cifrado** (Fernet), separado da mensagem, com `expira_em` opcional |
-| `mensagens_rotulos` | emoção (normal, triste, ansioso, irritado, vulnerável) e violência (nenhuma, possível, relata), uma linha por mensagem e versão do prompt |
+| `mensagens_rotulos` | emoção (normal, triste, ansioso, irritado, vulnerável), violência (nenhuma, possível, relata) e `tom` (número de 1 muito negativo a 5 muito positivo, 3 neutro; nulo até o classificador preencher, #662), uma linha por mensagem e versão do prompt |
 
 Relatórios só de números, sem texto: views `mensagens_por_dia`, `mensagens_por_conversa` e `rotulos_por_dia`.
 
@@ -21,12 +21,12 @@ A ligação com `atendimentos` é por `chat_id` (junção), não por chave estra
 - **O relato não se perde quando a Maria falha (#659):** com erro 500 ou exceção, a mensagem da pessoa é gravada sozinha, no mesmo `chat_id`. Se a Tykhe repetir a mesma mensagem logo depois, a nova rodada reaproveita essa mensagem (a resposta da Maria entra no mesmo turno) em vez de duplicar; só vale quando a última mensagem do chat é da pessoa e tem o mesmo texto, então um "sim" repetido de propósito, com a Maria respondendo no meio, continua sendo duas mensagens. Respostas 4xx não gravam.
 - Cada rodada (fala da pessoa e resposta da Maria) é uma transação só, com o turno reservado no banco.
 - Sem `MENSAGENS_CHAVE_CIFRA`, a mensagem é gravada e o texto não.
-- Com `CLASSIFICAR_TOM=true`, a mensagem da pessoa vai ao Bedrock (sa-east-1) sem e-mail nem números longos, e o rótulo é gravado. O rótulo só orienta o humano e o relatório; a Maria não muda o que diz por causa dele.
+- Com `CLASSIFICAR_TOM=true`, a mensagem da pessoa vai ao Bedrock (sa-east-1) sem e-mail nem números longos, e o rótulo é gravado, com emoção, violência e o número do tom (1 a 5, prompt `v2`, #664). O rótulo só orienta o humano e o relatório; a Maria não muda o que diz por causa dele.
 - `MENSAGENS_RETENCAO_DIAS` define quando o texto pode ser apagado (a mensagem e o rótulo ficam). Sem a variável, nada expira. Nada roda sozinho: `apagar_textos_expirados` só apaga quando alguém a chama.
 
 ## Ler o histórico (#653)
 
-`GET /conversas/:chatId`, com a mesma `API_KEY` das outras rotas. Desligada por padrão: sem `LER_HISTORICO=true` a rota não existe (404). Devolve `{chatId, mensagens: [{id, seq, turno, autor, fluxoId, criadoEm, texto, textoDisponivel, rotulos: [{emocao, violencia, modelo, versaoPrompt, criadoEm}]}]}` em ordem de `seq`. `texto` vem decifrado; `null` com `textoDisponivel: false` quando não há texto (sem chave na gravação, expirado, ou chave que não decifra). 404 para chat sem conversa gravada; 503, sem detalhe, se o banco falhar. O texto nunca vai para o log. Aparece no `/docs` (tag `conversas`) só onde `LER_HISTORICO` está ligada. O caminho não é `/atendimentos/:chatId/...` porque o roteador aceita um parâmetro só no fim.
+`GET /conversas/:chatId`, com a mesma `API_KEY` das outras rotas. Desligada por padrão: sem `LER_HISTORICO=true` a rota não existe (404). Devolve `{chatId, mensagens: [{id, seq, turno, autor, fluxoId, criadoEm, texto, textoDisponivel, rotulos: [{emocao, violencia, modelo, versaoPrompt, tom, criadoEm}]}]}` em ordem de `seq`. `texto` vem decifrado; `null` com `textoDisponivel: false` quando não há texto (sem chave na gravação, expirado, ou chave que não decifra). 404 para chat sem conversa gravada; 503, sem detalhe, se o banco falhar. O texto nunca vai para o log. Aparece no `/docs` (tag `conversas`) só onde `LER_HISTORICO` está ligada. O caminho não é `/atendimentos/:chatId/...` porque o roteador aceita um parâmetro só no fim.
 
 ## Limites conhecidos
 

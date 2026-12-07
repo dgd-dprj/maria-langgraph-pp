@@ -92,6 +92,16 @@ _ROTULO_DO_HISTORICO: Schema = {
         "violencia": {"type": "string", "enum": ["nenhuma", "possivel", "relata"], "description": "Eixo separado da emoção."},
         "modelo": {"type": "string"},
         "versaoPrompt": {"type": "string"},
+        "tom": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "nullable": True,
+            "description": (
+                "Número do tom do assistido naquela mensagem: 1 muito negativo, 3 neutro, 5 muito positivo. "
+                "`null` até o classificador preencher."
+            ),
+        },
         "criadoEm": {"type": "string", "format": "date-time", "nullable": True},
     },
 }
