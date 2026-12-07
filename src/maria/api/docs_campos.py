@@ -88,10 +88,6 @@ _ERRO_SIMPLES: Schema = {"type": "object", "properties": {"erro": {"type": "stri
 _ROTULO_DO_HISTORICO: Schema = {
     "type": "object",
     "properties": {
-        "emocao": {"type": "string", "enum": ["normal", "triste", "ansioso", "irritado", "vulneravel"]},
-        "violencia": {"type": "string", "enum": ["nenhuma", "possivel", "relata"], "description": "Eixo separado da emoção."},
-        "modelo": {"type": "string"},
-        "versaoPrompt": {"type": "string"},
         "tom": {
             "type": "integer",
             "minimum": 1,
@@ -99,10 +95,9 @@ _ROTULO_DO_HISTORICO: Schema = {
             "nullable": True,
             "description": (
                 "Número do tom do assistido naquela mensagem: 1 muito negativo, 3 neutro, 5 muito positivo. "
-                "`null` até o classificador preencher."
+                "`null` quando a mensagem foi classificada sem número (versões antigas do prompt)."
             ),
         },
-        "criadoEm": {"type": "string", "format": "date-time", "nullable": True},
     },
 }
 

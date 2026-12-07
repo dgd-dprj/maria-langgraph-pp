@@ -35,12 +35,7 @@ def _mensagem(m: MensagemLida) -> dict[str, Any]:
         "textoDisponivel": m.texto is not None,
         "rotulos": [
             {
-                "emocao": r.emocao,
-                "violencia": r.violencia,
-                "modelo": r.modelo,
-                "versaoPrompt": r.versao_prompt,
                 "tom": r.tom,
-                "criadoEm": r.criado_em.isoformat() if r.criado_em else None,
             }
             for r in m.rotulos
         ],

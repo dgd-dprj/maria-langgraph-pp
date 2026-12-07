@@ -337,3 +337,12 @@ async def test_postgres_tom_gravado_e_lido_e_banco_recusa_fora_da_escala(
     assert historico is not None and [r.tom for r in historico[0].rotulos] == [4, None]
     with pytest.raises(psycopg.errors.CheckViolation):
         await banco_de_negocio.execute("UPDATE mensagens_rotulos SET tom = 9 WHERE mensagem_id = %s", (registro.id_assistido,))
+
+
+@pytest.mark.postgres
+async def test_postgres_rotulo_sem_violencia_e_gravado(banco_de_negocio: psycopg.AsyncConnection[tuple[object, ...]], chave: str) -> None:
+    registro = await conversa_db.registrar_rodada("pg-sem-violencia", "oi", "olá", None)
+    assert registro is not None and registro.id_assistido is not None
+    assert await conversa_db.gravar_rotulo(registro.id_assistido, Rotulo(None, None, "m", "v3", tom=2)) is True
+    historico = await conversa_db.ler_historico("pg-sem-violencia")
+    assert historico is not None and [(r.violencia, r.tom) for r in historico[0].rotulos] == [(None, 2)]

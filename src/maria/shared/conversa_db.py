@@ -114,8 +114,8 @@ def decifrar(token: str) -> str | None:
 
 @dataclass(frozen=True)
 class Rotulo:
-    emocao: Emocao
-    violencia: Violencia
+    emocao: Emocao | None
+    violencia: Violencia | None
     modelo: str
     versao_prompt: str
     tokens_entrada: int | None = None
@@ -140,8 +140,8 @@ class MensagemRegistrada:
 
 @dataclass(frozen=True)
 class RotuloLido:
-    emocao: str
-    violencia: str
+    emocao: str | None
+    violencia: str | None
     modelo: str
     versao_prompt: str
     criado_em: datetime | None = None
@@ -331,6 +331,9 @@ _ESQUEMA = (
     """,
     # Número do tom (1 a 5), nulo até o classificador preencher (#662). Idempotente para bancos que já têm a tabela.
     "ALTER TABLE mensagens_rotulos ADD COLUMN IF NOT EXISTS tom SMALLINT CHECK (tom BETWEEN 1 AND 5)",
+    # O classificador só dá o número do tom (#667): linhas novas ficam com `emocao` e `violencia` nulas; as antigas são mantidas.
+    "ALTER TABLE mensagens_rotulos ALTER COLUMN violencia DROP NOT NULL",
+    "ALTER TABLE mensagens_rotulos ALTER COLUMN emocao DROP NOT NULL",
     # Os relatórios de contagem: só números, nunca o texto. Dia de Brasília.
     """
     CREATE OR REPLACE VIEW mensagens_por_dia AS
