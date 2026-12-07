@@ -9,12 +9,12 @@ name: Detectar drift de Terraform
 #
 # Issue #584 — cobre também o Terraform de São Paulo (onde está a infra viva), roda todo dia às 8h de Brasília
 # e, no SP, avisa o grupo do Telegram quando o plan mostra diferença ou falha. Só lê (plan), nunca aplica.
+# #685: o plan da Virgínia saiu (a produção legada foi derrubada na #681); só São Paulo.
 on:
   push:
     # #687: não roda mais na develop (só staging, onde o apply automático também vive, e main).
     branches: [staging, main]
     paths:
-      - "infra/terraform/**"
       - "infra/terraform-sp/**"
   schedule:
     - cron: "0 11 * * *"
@@ -27,17 +27,10 @@ permissions:
 jobs:
   plan:
     runs-on: ubuntu-latest
-    # #500: a Virgínia será desligada; seu plan continua rodando, mas não deixa a execução vermelha.
-    # Para voltar a falhar, apague esta linha.
-    continue-on-error: ${{ !matrix.avisa }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - nome: virginia
-            diretorio: infra/terraform
-            regiao: us-east-1
-            avisa: false
           - nome: sao-paulo
             diretorio: infra/terraform-sp
             regiao: sa-east-1
