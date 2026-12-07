@@ -69,8 +69,10 @@ resource "aws_ecs_task_definition" "api" {
       # Só "release" exato liga os fluxos em teste (maria/fluxos/__init__.py). Vem do environment (#482).
       { name = "MARIA_AMBIENTE", value = local.maria_ambiente },
       { name = "VERDE_SEGREDO_ID", value = aws_secretsmanager_secret.app.arn },
-      # #649: grava a conversa inteira só no release (a produção não tem esta variável). Sem CLASSIFICAR_TOM.
+      # #649: grava a conversa inteira só no release (a produção não tem esta variável).
       { name = "GRAVAR_CONVERSA", value = "true" },
+      # #678: o número do tom (1 a 5) de cada mensagem do assistido, em segundo plano (Bedrock sa-east-1). Só no release.
+      { name = "CLASSIFICAR_TOM", value = "true" },
       # #653: o histórico da conversa (texto decifrado) pela API, só no release, para o Visor. Produção sem a variável.
       { name = "LER_HISTORICO", value = "true" },
     ]
