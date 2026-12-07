@@ -46,6 +46,8 @@ Violencia = Literal["nenhuma", "possivel", "relata"]
 
 EMOCOES: tuple[Emocao, ...] = ("normal", "triste", "ansioso", "irritado", "vulneravel")
 VIOLENCIAS: tuple[Violencia, ...] = ("nenhuma", "possivel", "relata")
+TOM_MINIMO = 1
+TOM_MAXIMO = 5
 
 # Se o banco não responde em tantos segundos, a gravação desiste (e o atendimento nem sente: roda em segundo plano).
 PRAZO_DA_LEITURA_S = 10.0
@@ -119,6 +121,12 @@ class Rotulo:
     tokens_entrada: int | None = None
     tokens_saida: int | None = None
     latencia_ms: int | None = None
+    # Número do tom do assistido: 1 muito negativo, 3 neutro, 5 muito positivo. `None` até o classificador preencher.
+    tom: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.tom is not None and not TOM_MINIMO <= self.tom <= TOM_MAXIMO:
+            raise ValueError(f"tom fora da escala {TOM_MINIMO} a {TOM_MAXIMO}")
 
 
 @dataclass(frozen=True)
@@ -137,6 +145,7 @@ class RotuloLido:
     modelo: str
     versao_prompt: str
     criado_em: datetime | None = None
+    tom: int | None = None
 
 
 @dataclass(frozen=True)
@@ -239,7 +248,7 @@ class _StoreEmMemoria:
             return None
         lidas = []
         for m in sorted((m for m in self.mensagens if m.chat_id == chat_id), key=lambda m: m.seq):
-            rotulos = tuple(RotuloLido(r.emocao, r.violencia, r.modelo, r.versao_prompt) for i, r in self.rotulos if i == m.id)
+            rotulos = tuple(RotuloLido(r.emocao, r.violencia, r.modelo, r.versao_prompt, None, r.tom) for i, r in self.rotulos if i == m.id)
             lidas.append(
                 MensagemLida(
                     m.id,
@@ -320,6 +329,8 @@ _ESQUEMA = (
       UNIQUE (mensagem_id, versao_prompt)
     )
     """,
+    # Número do tom (1 a 5), nulo até o classificador preencher (#662). Idempotente para bancos que já têm a tabela.
+    "ALTER TABLE mensagens_rotulos ADD COLUMN IF NOT EXISTS tom SMALLINT CHECK (tom BETWEEN 1 AND 5)",
     # Os relatórios de contagem: só números, nunca o texto. Dia de Brasília.
     """
     CREATE OR REPLACE VIEW mensagens_por_dia AS
@@ -387,15 +398,15 @@ _LER_MENSAGENS = """
 """
 
 _LER_ROTULOS = """
-    SELECT r.mensagem_id, r.emocao, r.violencia, r.modelo, r.versao_prompt, r.criado_em
+    SELECT r.mensagem_id, r.emocao, r.violencia, r.modelo, r.versao_prompt, r.criado_em, r.tom
       FROM mensagens_rotulos r JOIN mensagens m ON m.id = r.mensagem_id
      WHERE m.chat_id = %s ORDER BY r.mensagem_id, r.criado_em
 """
 
 _INSERIR_ROTULO = """
     INSERT INTO mensagens_rotulos
-      (mensagem_id, emocao, violencia, modelo, versao_prompt, tokens_entrada, tokens_saida, latencia_ms)
-    VALUES (%(id)s, %(emocao)s, %(violencia)s, %(modelo)s, %(versao)s, %(tin)s, %(tout)s, %(lat)s)
+      (mensagem_id, emocao, violencia, modelo, versao_prompt, tokens_entrada, tokens_saida, latencia_ms, tom)
+    VALUES (%(id)s, %(emocao)s, %(violencia)s, %(modelo)s, %(versao)s, %(tin)s, %(tout)s, %(lat)s, %(tom)s)
     ON CONFLICT (mensagem_id, versao_prompt) DO NOTHING
  RETURNING id
 """
@@ -476,7 +487,7 @@ class _StorePostgres:
             rotulos: dict[int, list[RotuloLido]] = {}
             for r in await cursor.fetchall():
                 rotulos.setdefault(int(r["mensagem_id"]), []).append(
-                    RotuloLido(r["emocao"], r["violencia"], r["modelo"], r["versao_prompt"], r["criado_em"])
+                    RotuloLido(r["emocao"], r["violencia"], r["modelo"], r["versao_prompt"], r["criado_em"], r["tom"])
                 )
         return [
             MensagemLida(
@@ -505,6 +516,7 @@ class _StorePostgres:
                     "tin": rotulo.tokens_entrada,
                     "tout": rotulo.tokens_saida,
                     "lat": rotulo.latencia_ms,
+                    "tom": rotulo.tom,
                 },
             )
             return await cursor.fetchone() is not None

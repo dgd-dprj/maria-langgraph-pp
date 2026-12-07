@@ -307,3 +307,33 @@ async def test_postgres_repeticao_depois_de_falha_reaproveita_a_mensagem(
     historico = await conversa_db.ler_historico("pg-d")
     assert historico is not None
     assert [(m.seq, m.autor, m.turno) for m in historico] == [(1, "assistido", 1), (2, "maria", 1), (3, "assistido", 2)]
+
+
+async def test_tom_em_memoria_vai_ao_historico_e_fica_nulo_sem_valor(memoria: None, chave: str) -> None:
+    registro = await conversa_db.registrar_rodada("tom1", "oi", "olá", None)
+    assert registro is not None and registro.id_assistido is not None
+    await conversa_db.gravar_rotulo(registro.id_assistido, Rotulo("triste", "nenhuma", "m", "v1", tom=2))
+    await conversa_db.gravar_rotulo(registro.id_assistido, Rotulo("triste", "nenhuma", "m", "v2"))
+    historico = await conversa_db.ler_historico("tom1")
+    assert historico is not None
+    assert [r.tom for r in historico[0].rotulos] == [2, None]
+
+
+@pytest.mark.parametrize("tom", [0, 6, -1])
+def test_tom_fora_da_escala_e_recusado(tom: int) -> None:
+    with pytest.raises(ValueError):
+        Rotulo("normal", "nenhuma", "m", "v1", tom=tom)
+
+
+@pytest.mark.postgres
+async def test_postgres_tom_gravado_e_lido_e_banco_recusa_fora_da_escala(
+    banco_de_negocio: psycopg.AsyncConnection[tuple[object, ...]], chave: str
+) -> None:
+    registro = await conversa_db.registrar_rodada("pg-tom", "oi", "olá", None)
+    assert registro is not None and registro.id_assistido is not None
+    assert await conversa_db.gravar_rotulo(registro.id_assistido, Rotulo("triste", "nenhuma", "m", "v1", tom=4)) is True
+    assert await conversa_db.gravar_rotulo(registro.id_assistido, Rotulo("triste", "nenhuma", "m", "v2")) is True
+    historico = await conversa_db.ler_historico("pg-tom")
+    assert historico is not None and [r.tom for r in historico[0].rotulos] == [4, None]
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await banco_de_negocio.execute("UPDATE mensagens_rotulos SET tom = 9 WHERE mensagem_id = %s", (registro.id_assistido,))
