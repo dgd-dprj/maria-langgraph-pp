@@ -25,18 +25,18 @@ def test_anonimizar_deixa_numeros_curtos_e_o_resto_do_texto() -> None:
 @pytest.mark.parametrize(
     ("saida", "esperado"),
     [
-        ("T20", ("triste", 2, "nenhuma")),
-        ("V12", ("vulneravel", 1, "relata")),
-        ("A 3 1", ("ansioso", 3, "possivel")),
-        ("<think>pensando em N30</think>I10", ("irritado", 1, "nenhuma")),
-        ("N50\n", ("normal", 5, "nenhuma")),
+        ("2", 2),
+        ("1", 1),
+        (" 3 ", 3),
+        ("<think>pensando em 4 ou 5</think>1", 1),
+        ("5\n", 5),
     ],
 )
-def test_interpretar_le_as_tres_posicoes(saida: str, esperado: tuple[str, int, str]) -> None:
+def test_interpretar_le_o_numero(saida: str, esperado: int) -> None:
     assert interpretar(saida) == esperado
 
 
-@pytest.mark.parametrize("saida", ["", "não sei", "X9", "T3", "T0", "T60", "T61", "T2"])
+@pytest.mark.parametrize("saida", ["", "não sei", "0", "6", "T3", "12"])
 def test_interpretar_descarta_saida_fora_do_formato(saida: str) -> None:
     assert interpretar(saida) is None
 
@@ -51,11 +51,11 @@ async def test_em_ambiente_de_teste_nunca_chama_o_bedrock(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(sentimento, "_chamar", proibido)
     rotulo = await classificar_mensagem("qualquer coisa")
-    assert rotulo is not None and rotulo.modelo == "mock" and (rotulo.emocao, rotulo.violencia) == ("normal", "nenhuma")
+    assert rotulo is not None and rotulo.modelo == "mock" and (rotulo.emocao, rotulo.violencia) == (None, None)
     assert rotulo.tom == 3
-    monkeypatch.setenv("MOCK_SENTIMENTO", "vulneravel,relata,1")
+    monkeypatch.setenv("MOCK_SENTIMENTO", "1")
     rotulo = await classificar_mensagem("qualquer coisa")
-    assert rotulo is not None and (rotulo.emocao, rotulo.violencia, rotulo.tom) == ("vulneravel", "relata", 1)
+    assert rotulo is not None and (rotulo.emocao, rotulo.violencia, rotulo.tom) == (None, None, 1)
 
 
 async def test_com_o_modelo_manda_o_texto_anonimizado_e_guarda_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -65,18 +65,18 @@ async def test_com_o_modelo_manda_o_texto_anonimizado_e_guarda_tokens(monkeypatc
 
     def falso(texto: str, modelo: str) -> dict[str, Any]:
         enviado.append((texto, modelo))
-        return _resposta_do_modelo("V12")
+        return _resposta_do_modelo("1")
 
     monkeypatch.setattr(sentimento, "_chamar", falso)
     rotulo = await classificar_mensagem("Ele me bateu, meu CPF é 123.456.789-09")
     assert enviado == [("Ele me bateu, meu CPF é [número]", "modelo-de-teste")]
     assert rotulo is not None
     assert (rotulo.emocao, rotulo.tom, rotulo.violencia, rotulo.modelo, rotulo.versao_prompt) == (
-        "vulneravel",
+        None,
         1,
-        "relata",
+        None,
         "modelo-de-teste",
-        "v2",
+        "v3",
     )
     assert (rotulo.tokens_entrada, rotulo.tokens_saida) == (120, 3)
     assert rotulo.latencia_ms is not None
