@@ -59,14 +59,15 @@ def test_a_producao_nao_usa_segredos_nem_roles_do_release() -> None:
     assert [r for r in release if r in prod] == []
 
 
-def test_as_chaves_de_segredo_da_producao_sao_as_da_producao_da_virginia() -> None:
-    """Uma chave faltando no segredo derruba a task ao subir; ficar igual à Virgínia evita surpresa no corte."""
+def test_as_chaves_de_segredo_da_producao() -> None:
+    """Uma chave faltando no segredo derruba a task ao subir. #681: a Virgínia foi derrubada, então a lista é conferida aqui."""
     sp = _chaves_de_segredos(_texto(SP / "prod.tf"))
-    virginia = _chaves_de_segredos(_texto(VIRGINIA / "ecs.tf"))
-    # #411: a Virgínia (legado) deixou de receber as chaves da Lambda de e-mail; a produção em SP continua com elas.
-    # #581: SP tem ainda a do STATUS_API_KEY (segredo próprio, só em SP).
-    assert sp[:1] == virginia
-    assert sp[1:] == [["EMAIL_NUDECON_URL", "EMAIL_NUDECON_API_KEY"], ["STATUS_API_KEY"]]
+    # #411: a produção em SP tem as chaves da Lambda de e-mail; #581: e a do STATUS_API_KEY (segredo próprio, só em SP).
+    assert sp == [
+        ["VERDE_API_URL", "VERDE_JWT_TOKEN", "VERDE_CLIENT_ID", "DATABASE_URL", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "API_KEY"],
+        ["EMAIL_NUDECON_URL", "EMAIL_NUDECON_API_KEY"],
+        ["STATUS_API_KEY"],
+    ]
 
 
 def test_a_esteira_pode_redeployar_e_ler_o_segredo_da_producao_em_sp() -> None:

@@ -38,6 +38,11 @@ CAMPOS_DE_LOG_POSTERIORES: dict[str, CampoPosterior] = {
     "criterioNaoAtendido": _LOG_457,
     "criterioSemDado": _LOG_457,
     "digitosRg": _LOG_457,
+    # #683: de que tipo é o processo localizado e se o PJe/DCP passaria na situação e no regime (só log).
+    "instanciaProcesso": CampoPosterior(issue=683, teste="tests/api/test_log_motivos_pessoa_presa.py"),
+    "tipoOrgaoJulgador": CampoPosterior(issue=683, teste="tests/api/test_log_motivos_pessoa_presa.py"),
+    "temMovimentos": CampoPosterior(issue=683, teste="tests/api/test_log_motivos_pessoa_presa.py"),
+    "passariaSituacaoRegime": CampoPosterior(issue=683, teste="tests/api/test_log_motivos_pessoa_presa.py"),
     # #553: o motivo do atalho por palavra na linha "orquestrador: fluxo identificado".
     "atalho": CampoPosterior(issue=553, teste="tests/api/test_orquestrador_atalho.py"),
     # #633: o motivo da pergunta pronta para relato vago (na pergunta enviada e no desfecho).

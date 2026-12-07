@@ -23,6 +23,7 @@ import asyncio
 import os
 import re
 import time
+import unicodedata
 from collections.abc import Mapping
 from typing import Any, TypedDict
 
@@ -184,6 +185,46 @@ def _criterio_nao_atendido(dados: Any) -> tuple[str, bool] | None:
     return None
 
 
+# #683: a categoria do órgão julgador, para medir de que tipo são os processos que não são do SEEU. Nunca o nome do
+# órgão no log: só a categoria. A ordem importa ("Juizado de Violência Doméstica" é violência doméstica; "Câmara
+# Criminal" é segundo grau).
+_CATEGORIAS_DO_ORGAO: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("execucao_penal", ("EXECUC",)),
+    ("violencia_domestica", ("VIOLENCIA DOMESTICA", "VIOLENCIA CONTRA A MULHER")),
+    ("infancia_juventude", ("INFANCIA", "JUVENTUDE")),
+    ("segundo_grau", ("CAMARA", "TURMA", "SECAO", "ORGAO ESPECIAL", "DESEMBARG")),
+    ("juizado", ("JUIZADO",)),
+    ("criminal", ("CRIMINAL", "CRIME", "JURI", "CUSTODIA")),
+)
+
+
+def categoria_do_orgao(nome: object) -> str | None:
+    """`execucao_penal`, `violencia_domestica`, `infancia_juventude`, `segundo_grau`, `juizado`, `criminal` ou `outro`;
+    None sem o nome. Sem acento e em maiúsculas antes de comparar."""
+    if not isinstance(nome, str) or not nome.strip():
+        return None
+    texto = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode().upper()
+    for categoria, trechos in _CATEGORIAS_DO_ORGAO:
+        if any(trecho in texto for trecho in trechos):
+            return categoria
+    return "outro"
+
+
+def _campos_do_processo(processo: Mapping[str, Any]) -> dict[str, Any]:
+    """#683: de que tipo é o processo localizado, sem dado pessoal: a instância, a categoria do órgão e se há andamento."""
+    campos: dict[str, Any] = {}
+    instancia = processo.get("instancia")
+    if isinstance(instancia, int) and not isinstance(instancia, bool) and 0 < instancia < 10:
+        campos["instanciaProcesso"] = instancia
+    categoria = categoria_do_orgao(processo.get("nomeOrgaoJulgador"))
+    if categoria is not None:
+        campos["tipoOrgaoJulgador"] = categoria
+    movimentos = processo.get("movimentos")
+    if isinstance(movimentos, list):
+        campos["temMovimentos"] = bool(movimentos)
+    return campos
+
+
 def campos_de_log_do_fim(values: Mapping[str, Any]) -> dict[str, Any]:
     """#457: o porquê de cada atendimento humano, no `atendimento_finalizado`, só quando se aplica e **sem dado pessoal**:
     nunca o número do processo, o RG, o nome, a situação ou o regime, só o nome do critério.
@@ -193,11 +234,19 @@ def campos_de_log_do_fim(values: Mapping[str, Any]) -> dict[str, Any]:
       achou, `statusVerdeProcesso` (400, 404 ou 422).
     - `dados_pessoa_nao_atendidos`: `criterioNaoAtendido` (`situacao` ou `regime`, o 1º que barrou) e
       `criterioSemDado` (o Verde não mandou esse campo).
-    - `rg_nao_encontrado`: `digitosRg`, quantos dígitos tinha o último RG consultado."""
+    - `rg_nao_encontrado`: `digitosRg`, quantos dígitos tinha o último RG consultado.
+
+    #683 (medir antes de decidir sobre PJe e DCP; só log, nada muda no desfecho):
+    - com o processo localizado, em qualquer desfecho: `instanciaProcesso`, `tipoOrgaoJulgador` (só a categoria, nunca
+      o nome do órgão) e `temMovimentos`;
+    - em `origem_outro_sistema`: `passariaSituacaoRegime`, as regras da #57 aplicadas aos dados que já estão na
+      conversa, e, quando não passaria, `criterioNaoAtendido` e `criterioSemDado`."""
     motivo = values.get("motivoHandoff")
     campos: dict[str, Any] = {}
+    processo = values.get("dadosProcesso")
+    if isinstance(processo, Mapping) and _js.verdadeiro(processo.get("encontrado")):
+        campos.update(_campos_do_processo(processo))
     if motivo in ("origem_outro_sistema", "processo_nao_localizado"):
-        processo = values.get("dadosProcesso")
         localizado = isinstance(processo, Mapping) and _js.verdadeiro(processo.get("encontrado"))
         campos["processoLocalizado"] = localizado
         origem = processo.get("origem") if isinstance(processo, Mapping) else None
@@ -206,6 +255,11 @@ def campos_de_log_do_fim(values: Mapping[str, Any]) -> dict[str, Any]:
         status = values.get("statusConsultaProcesso")
         if not localizado and isinstance(status, int):
             campos["statusVerdeProcesso"] = status
+        if motivo == "origem_outro_sistema" and localizado:
+            criterio = _criterio_nao_atendido(values.get("dadosApenado"))
+            campos["passariaSituacaoRegime"] = criterio is None
+            if criterio is not None:
+                campos["criterioNaoAtendido"], campos["criterioSemDado"] = criterio
     elif motivo == "dados_pessoa_nao_atendidos":
         criterio = _criterio_nao_atendido(values.get("dadosApenado"))
         if criterio is not None:

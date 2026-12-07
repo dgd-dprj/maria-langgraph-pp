@@ -194,7 +194,8 @@ def _ambiente_no_terraform(arquivo: str, pasta: Path = TERRAFORM) -> list[str]:
 
 def test_o_terraform_declara_producao_em_producao() -> None:
     """Um PR que troque o valor de produção falha aqui antes de entrar."""
-    assert _ambiente_no_terraform("ecs.tf") == ["producao"]
+    # #681: a produção roda só em São Paulo (a Virgínia foi derrubada).
+    assert _ambiente_no_terraform("prod.tf", TERRAFORM_SP) == ["producao"]
 
 
 def test_o_terraform_declara_release_no_release() -> None:
@@ -209,5 +210,5 @@ def test_o_terraform_declara_release_no_release() -> None:
 
 
 def test_as_conferencias_rodam_com_o_ambiente_da_producao() -> None:
-    """As gravações são o contrato da produção: as conferências usam o valor do `ecs.tf`."""
-    assert [AMBIENTE_DAS_CONFERENCIAS] == _ambiente_no_terraform("ecs.tf")
+    """As gravações são o contrato da produção: as conferências usam o valor do `prod.tf` de São Paulo (#681)."""
+    assert [AMBIENTE_DAS_CONFERENCIAS] == _ambiente_no_terraform("prod.tf", TERRAFORM_SP)

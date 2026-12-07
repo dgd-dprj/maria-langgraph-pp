@@ -510,14 +510,16 @@ def test_deploy_leva_a_versao_dos_fluxos_na_imagem_e_publica_a_tag_do_commit(nom
 
 
 def test_drift_cobre_o_sp_roda_por_agenda_e_avisa_so_o_sp_sem_mudar_o_resultado() -> None:
-    # #584: matriz Virgínia + SP, agenda diária, aviso só do SP e que nunca muda o resultado do plan.
+    # #584: agenda diária, aviso só do SP e que nunca muda o resultado do plan.
     workflow = _carregar("terraform-drift.yml")
     gatilhos = _gatilhos(workflow)
     assert gatilhos["schedule"] == [{"cron": "0 11 * * *"}]
     assert "infra/terraform-sp/**" in gatilhos["push"]["paths"]
     matriz = workflow["jobs"]["plan"]["strategy"]["matrix"]["include"]
-    assert {m["diretorio"]: m["avisa"] for m in matriz} == {"infra/terraform": False, "infra/terraform-sp": True}
-    assert workflow["jobs"]["plan"]["continue-on-error"] == "${{ !matrix.avisa }}"  # #500: Virgínia não falha
+    # #685: o plan da Virgínia saiu (produção legada derrubada na #681); só São Paulo.
+    assert {m["diretorio"]: m["avisa"] for m in matriz} == {"infra/terraform-sp": True}
+    assert "infra/terraform/**" not in gatilhos["push"]["paths"]
+    assert "continue-on-error" not in workflow["jobs"]["plan"]
     passos = _passos("terraform-drift.yml", "plan")
     plan = next(p for p in passos if p.get("id") == "plan")["run"]
     assert "-detailed-exitcode" in plan and "-lock=false" in plan and "apply" not in plan
