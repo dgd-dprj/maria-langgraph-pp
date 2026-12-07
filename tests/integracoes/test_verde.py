@@ -146,7 +146,7 @@ async def test_excecao_retenta_e_esgota() -> None:
 
     async def montar() -> httpx.Response:
         c.n += 1
-        raise TimeoutError("timeout simulado")
+        raise httpx.ConnectError("conexão recusada simulada")
 
     resultado = await verde.chamar_verde_com_retry("teste", montar)
     assert c.n == verde.TENTATIVAS_RETRY_VERDE
@@ -161,12 +161,78 @@ async def test_excecao_na_primeira_sucesso_na_segunda() -> None:
     async def montar() -> httpx.Response:
         c.n += 1
         if c.n == 1:
-            raise TimeoutError("timeout simulado")
+            raise httpx.ConnectError("conexão recusada simulada")
         return resposta(200)
 
     resultado = await verde.chamar_verde_com_retry("teste", montar)
     assert c.n == 2
     assert resultado.ok is True
+
+
+# --- #344: prazo estourado não é retentado, e a chamada inteira cabe no prazo total ----------
+
+
+@pytest.mark.parametrize("erro", [TimeoutError("prazo da tentativa"), httpx.ConnectTimeout("prazo de conectar")])
+async def test_344_prazo_estourado_nao_retenta_e_sai_como_timeout(erro: Exception, capsys: pytest.CaptureFixture[str]) -> None:
+    c = _Contador()
+
+    async def montar() -> httpx.Response:
+        c.n += 1
+        raise erro
+
+    capsys.readouterr()
+    resultado = await verde.chamar_verde_com_retry("apenado", montar)
+    assert c.n == 1, "esperar de novo só levaria a resposta para depois do corte de 30 s"
+    assert (resultado.ok, resultado.falha_infra, resultado.res) == (False, True, None)
+    [linha] = _linhas(capsys)
+    assert (linha["tipoErro"], linha["resultado"], linha["tentativa"]) == ("timeout", "erro", 1)
+
+
+async def test_344_falha_rapida_continua_com_novas_tentativas(capsys: pytest.CaptureFixture[str]) -> None:
+    respostas = iter([resposta(503), resposta(401), resposta(200)])
+
+    async def montar() -> httpx.Response:
+        return next(respostas)
+
+    capsys.readouterr()
+    assert (await verde.chamar_verde_com_retry("apenado", montar)).ok is True
+    assert [linha["tipoErro"] for linha in _linhas(capsys)] == ["auth_ou_infra", "auth_ou_infra"]
+
+
+async def test_344_o_prazo_total_corta_a_tentativa(verde_real: TransporteFalso, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(verde, "PRAZO_TOTAL_VERDE_S", 0.3)
+
+    async def tratar(_req: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return json_ok({"dados": {"idPessoa": 9}})
+
+    verde_real.tratador = tratar
+    loop = asyncio.get_running_loop()
+    inicio = loop.time()
+    assert await verde.consultar_apenado_por_rg("1") == {"encontrado": False, "falhaInfra": True}
+    assert loop.time() - inicio < 2, "a tentativa termina no prazo total, não nos 30 s dela"
+    assert len(verde_real.requisicoes) == 1
+
+
+async def test_344_sem_prazo_para_outra_tentativa_o_5xx_para(verde_real: TransporteFalso, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(verde, "PRAZO_TOTAL_VERDE_S", 1.0)
+    monkeypatch.setattr(verde, "PRAZO_MINIMO_DA_TENTATIVA_S", 0.8)
+
+    async def tratar(_req: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.3)
+        return httpx.Response(500)
+
+    verde_real.tratador = tratar
+    assert await verde.consultar_apenado_por_rg("1") == {"encontrado": False, "falhaInfra": True}
+    assert len(verde_real.requisicoes) == 1, "depois da 1ª, sobram 0,7 s, menos que o mínimo de uma tentativa"
+
+
+async def test_344_o_prazo_total_e_de_cada_chamada() -> None:
+    async def montar() -> httpx.Response:
+        return resposta(200)
+
+    await verde.chamar_verde_com_retry("teste", montar)
+    assert verde._fim_do_prazo_total.get() is None, "fora de uma chamada, nenhum prazo fica valendo"
 
 
 # --- Auxiliares --------------------------------------------------------------------
@@ -262,18 +328,20 @@ async def test_2_cabecalhos_dentro_do_prazo_encontra_e_fora_do_prazo_esgota(verd
     espera["s"] = prazo_curto * 2
     verde_real.requisicoes.clear()
     assert await verde.consultar_apenado_por_rg("1") == {"encontrado": False, "falhaInfra": True}
-    assert len(verde_real.requisicoes) == verde.TENTATIVAS_RETRY_VERDE
+    assert len(verde_real.requisicoes) == 1, "#344: o prazo estourado não é tentado de novo"
 
 
 async def test_2b_cada_tentativa_tem_o_proprio_prazo(verde_real: TransporteFalso, prazo_curto: float) -> None:
+    # Desde a #344, a nova tentativa vem só de falha rápida (aqui, 500); cada uma tem o próprio prazo.
     async def tratar(_req: httpx.Request) -> httpx.Response:
-        if len(verde_real.requisicoes) < 3:
-            await asyncio.sleep(prazo_curto * 1.5)
+        if len(verde_real.requisicoes) == 1:
+            return httpx.Response(500)
+        await asyncio.sleep(prazo_curto * 0.7)
         return json_ok({"dados": {"idPessoa": 9}})
 
     verde_real.tratador = tratar
     assert (await verde.consultar_apenado_por_rg("1"))["encontrado"] is True
-    assert len(verde_real.requisicoes) == 3
+    assert len(verde_real.requisicoes) == 2
 
 
 # --- 3.1.3 true/True e null na query string ----------------------------------------------
@@ -596,7 +664,7 @@ async def test_22_cpf_nao_aparece_em_nenhuma_linha_de_log(
     saida = capsys.readouterr()
     assert cpf not in saida.out
     assert cpf not in saida.err
-    assert len(_linhas_brutas(saida.out)) == verde.TENTATIVAS_RETRY_VERDE
+    assert len(_linhas_brutas(saida.out)) == (1 if cenario == "timeout" else verde.TENTATIVAS_RETRY_VERDE)
 
 
 def _linhas_brutas(texto: str) -> list[str]:
