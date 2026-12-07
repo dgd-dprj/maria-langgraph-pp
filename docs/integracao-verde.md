@@ -62,6 +62,7 @@ Toda chamada passa por `logHttpNaoOk()` quando o HTTP não é 2xx:
 | 401, 403 | `auth_ou_infra` (token expirado/inválido) | `error` |
 | 5xx | `auth_ou_infra` (problema do lado do Verde) | `error` |
 | 404, 422, outros | `nao_encontrado` (dado de negócio genuíno) | `warn` |
+| sem resposta no prazo (desde a #344) | `timeout` | `error` |
 
 Antes dessa distinção existir, um token expirado virava indistinguível de "CPF não encontrado" nos logs — quase fez a gente culpar dado de teste em vez de credencial (achado ao vivo 2026-09-18). Painel no Grafana separa os dois tipos por ambiente/chamada.
 
@@ -72,6 +73,17 @@ Antes, `auth_ou_infra` (401/403/5xx, timeout/erro de rede incluso) virava o MESM
 Agora, `chamar_verde_com_retry()` (helper interno de `verde.py`, usado por todas as 9 funções) tenta de novo automaticamente em `auth_ou_infra` — até `TENTATIVAS_RETRY_VERDE` (3) vezes, mesmo número dos módulos de IA. 404/422 (negócio) **nunca** retenta, sai na 1ª tentativa — é resposta válida da Verde, não falha.
 
 **Prazos:** cada tentativa tem 30 s no total, inclusive a leitura do corpo (`TIMEOUT_VERDE_S`, issue #196: um RG real voltou "não encontrado" com o Verde de homologação levando 13,5 s e o prazo antigo de 20 s), e 10 s para abrir a conexão TCP, dentro desses 30 s (`cliente_http.py`). Não confundir com os prazos de conexão com o banco (`MIGRACAO.md`, seção "Prazos").
+
+**Prazo total e prazo estourado (issue #344, 2026-12-07):** quem chama a Maria em produção (o CloudFront) desiste aos 30 s, e três tentativas de 30 s levavam a resposta a 90 s, que nunca chegava. Agora:
+
+| O quê | Valor | Onde |
+|---|---|---|
+| Prazo total da chamada, somadas as tentativas | 25 s | `PRAZO_TOTAL_VERDE_S` |
+| Prazo de cada tentativa | o menor entre 30 s e o que sobrar do total | `TIMEOUT_VERDE_S` e `_requisicao` |
+| Nova tentativa depois de prazo estourado (o de 30 s, o total ou os 10 s de conexão) | **nenhuma**: sai como falha de infra na hora | `chamar_verde_com_retry` |
+| Nova tentativa depois de 401, 403, 5xx ou erro rápido de rede | até 3 tentativas, se sobrarem pelo menos 2 s | `PRAZO_MINIMO_DA_TENTATIVA_S` |
+
+O prazo estourado sai no log com `tipoErro: "timeout"` (antes, `auth_ou_infra`). O resto não muda: 401, 403 e 5xx continuam `auth_ou_infra`, e 404 e 422, `nao_encontrado`. Com o Verde lento, a pessoa recebe a mensagem do `falha_infra_verde` em até cerca de 25 s, em vez de nenhuma.
 
 Se esgotar as 3 tentativas por infra, `consultar_apenado_por_rg`/`consultar_pessoa_por_cpf` devolvem `falhaInfra: true` (em vez de só `encontrado: false`) — `DadosApenado`/`DadosPessoa` (`src/maria/shared/types.py`). Os fluxos que consomem isso (`src/maria/fluxos/pessoa_presa/graph.py`, `src/maria/fluxos/violencia_domestica/graph.py`, `src/maria/subgrafos/identificar_assistido/graph.py`) checam `falhaInfra` ANTES de "não encontrado" e vão direto pro `handoff_humano` (motivo `falha_infra_verde`) — nunca entram no retry de negócio "quer tentar de novo?" nem tentam `cadastroPessoa` em cima disso (arriscaria duplicar cadastro de quem já tem registro, só não deu pra confirmar).
 
