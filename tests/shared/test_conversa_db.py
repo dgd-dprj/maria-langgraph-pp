@@ -346,3 +346,40 @@ async def test_postgres_rotulo_sem_violencia_e_gravado(banco_de_negocio: psycopg
     assert await conversa_db.gravar_rotulo(registro.id_assistido, Rotulo(None, None, "m", "v3", tom=2)) is True
     historico = await conversa_db.ler_historico("pg-sem-violencia")
     assert historico is not None and [(r.violencia, r.tom) for r in historico[0].rotulos] == [(None, 2)]
+
+
+@pytest.mark.postgres
+async def test_postgres_rotulo_v4_com_emocao_nova_e_risco(
+    banco_de_negocio: psycopg.AsyncConnection[tuple[object, ...]], chave: str
+) -> None:
+    """#691: a regra da emoção aceita as nove novas e as cinco antigas, o risco é gravado e lido, e o esquema roda de novo sem erro."""
+    registro = await conversa_db.registrar_rodada("pg-v4", "tenho medo", "estou aqui", None)
+    assert registro is not None and registro.id_assistido is not None
+    assert await conversa_db.gravar_rotulo(registro.id_assistido, Rotulo("medo", None, "m", "v4", tom=2, risco=True)) is True
+    assert await conversa_db.gravar_rotulo(registro.id_assistido, Rotulo("triste", "nenhuma", "m", "v1", tom=2)) is True
+    historico = await conversa_db.ler_historico("pg-v4")
+    assert historico is not None
+    assert [(r.versao_prompt, r.emocao, r.tom, r.risco) for r in historico[0].rotulos] == [
+        ("v4", "medo", 2, True),
+        ("v1", "triste", 2, None),
+    ]
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await banco_de_negocio.execute("UPDATE mensagens_rotulos SET emocao = 'pavor' WHERE versao_prompt = 'v4'")
+    for comando in conversa_db._ESQUEMA:
+        await banco_de_negocio.execute(comando)
+    cursor = await banco_de_negocio.execute("SELECT emocao, risco, mensagens FROM rotulos_por_dia ORDER BY emocao")
+    assert await cursor.fetchall() == [("medo", True, 1), ("triste", None, 1)]
+
+
+def test_emocao_fora_da_lista_e_recusada() -> None:
+    with pytest.raises(ValueError, match="emoção fora da lista"):
+        Rotulo("pavor", None, "m", "v4")  # type: ignore[arg-type]
+
+
+def test_regra_da_emocao_no_banco_e_a_de_EMOCOES() -> None:
+    import re
+
+    bloco = next(c for c in conversa_db._ESQUEMA if "mensagens_rotulos_emocao_v4" in c)
+    lista = re.search(r"emocao IN \(([^)]*)\)", bloco)
+    assert lista is not None
+    assert tuple(re.findall(r"'(\w+)'", lista.group(1))) == conversa_db.EMOCOES

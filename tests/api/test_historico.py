@@ -48,11 +48,26 @@ async def test_devolve_a_conversa_em_ordem_com_texto_e_autor(cliente: httpx.Asyn
 
 async def test_traz_o_tom_junto_da_mensagem(cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLASSIFICAR_TOM", "true")
-    monkeypatch.setenv("MOCK_SENTIMENTO", "1")
+    monkeypatch.setenv("MOCK_SENTIMENTO", "angustia 1 1")
     chat_id = await _conversa(cliente, auth)
     mensagens = (await cliente.get(f"/conversas/{chat_id}", headers=auth)).json()["mensagens"]
     assert mensagens[0]["rotulos"] == [] and mensagens[2]["rotulos"] == []
-    assert mensagens[1]["rotulos"] == [{"tom": 1}]
+    assert mensagens[1]["rotulos"] == [{"tom": 1, "emocao": "angustia", "risco": True}]
+
+
+async def test_rotulo_v3_so_com_o_numero_continua_abrindo(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rótulo gravado antes do `v4` (#691): só o número, sem emoção nem risco."""
+    chat_id = await _conversa(cliente, auth)
+    mensagens = (await cliente.get(f"/conversas/{chat_id}", headers=auth)).json()["mensagens"]
+    from maria.shared import conversa_db
+
+    await conversa_db.gravar_rotulo(
+        mensagens[1]["id"], conversa_db.Rotulo(emocao=None, violencia=None, modelo="m", versao_prompt="v3", tom=2)
+    )
+    mensagens = (await cliente.get(f"/conversas/{chat_id}", headers=auth)).json()["mensagens"]
+    assert mensagens[1]["rotulos"] == [{"tom": 2, "emocao": None, "risco": None}]
 
 
 async def test_sem_chave_de_cifra_na_gravacao_o_texto_fica_indisponivel(
