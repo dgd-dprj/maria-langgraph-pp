@@ -100,7 +100,8 @@ async def test_com_o_modelo_manda_o_texto_anonimizado_e_guarda_tokens(monkeypatc
 def test_o_prompt_lista_as_nove_emocoes_e_o_risco_estreito() -> None:
     for emocao in ("medo", "culpa", "tristeza", "angustia", "raiva", "confusao", "neutra", "alivio", "alegria"):
         assert emocao in sentimento.PROMPT
-    assert "inclusive prisão, medo sem perigo imediato, desespero e fatos passados" in sentimento.PROMPT
+    assert "prisão explícita nas últimas horas" in sentimento.PROMPT
+    assert "sem dizer que foi nas últimas horas" in sentimento.PROMPT
     assert sentimento.PROMPT.endswith("/no_think")
 
 

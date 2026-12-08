@@ -5,8 +5,9 @@ Uma chamada só ao Bedrock (sa-east-1, os dados ficam no Brasil) devolve três i
 - **a emoção principal**, uma de nove: medo, culpa, tristeza, angustia, raiva, confusao, neutra, alivio, alegria
   (o desenho da condução do relato vago, #299);
 - **o humor de 1 (muito mal) a 5 (muito bem)**, 3 neutro, gravado no `tom`: a mesma escala do número do `v3`;
-- **o risco agora**: só perigo físico acontecendo ou iminente. A definição é estreita de propósito: no teste de 19/11, com
-  relatos inventados, uma definição larga marcou risco em quem só estava aflita.
+- **o risco agora**: ameaça ou agressão acontecendo, ou prisão nas últimas horas. É a definição que o Icaro calibrou na
+  #299 (PR #632, `tests/integracao/ia/test_leitura_de_risco.py`: de 6 para 0 alarmes falsos em 15 relatos aflitos, com os
+  10 perigos marcados), com as mesmas exclusões. Estreita de propósito: uma definição larga marca risco em quem só está aflita.
 
 Os prompts `v1`/`v2` classificavam outra lista de emoções e a violência; o `v3` (decisão do Icaro, 2026-12-07) só o número. As
 linhas antigas ficam como estão.
@@ -51,9 +52,12 @@ PROMPT = (
     "neutra (pedido ou informação sem emoção clara, inclusive só pedir ajuda), alivio (algo se resolveu), "
     "alegria (contente, agradecida). "
     "2º o humor de 1 a 5: 1 muito mal, 2 mal, 3 neutro, 4 bem, 5 muito bem. "
-    "3º o risco agora: 1 só se há perigo físico acontecendo agora ou a qualquer momento "
-    "(ameaça ou agressão em curso, agressor por perto, perigo de vida); "
-    "0 em todo o resto, inclusive prisão, medo sem perigo imediato, desespero e fatos passados. "
+    "3º o risco: 1 SOMENTE com perigo imediato que exige polícia ou emergência agora: ameaça ou agressão física "
+    "acontecendo neste momento (agressor no local, invadindo, batendo, com arma ou vindo pegar a pessoa agora), "
+    "ou prisão explícita nas últimas horas (acabou de ser preso, preso hoje ou de madrugada, em flagrante). "
+    "0 quando há só desespero, choro, pânico ou pedido de ajuda sem ameaça ou agressão agora; quando alguém está preso "
+    "sem dizer que foi nas últimas horas; e em urgências sem violência nem prisão recente "
+    "(despejo, luz cortada, pensão, dívida, remédio). "
     "Responda só os três itens. /no_think"
 )
 

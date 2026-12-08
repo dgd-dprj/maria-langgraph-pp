@@ -115,8 +115,8 @@ _ROTULO_DO_HISTORICO: Schema = {
             "type": "boolean",
             "nullable": True,
             "description": (
-                "Perigo físico agora ou iminente (ameaça ou agressão acontecendo, agressor por perto, perigo de vida), pelo prompt "
-                "`v4` (#691). Prisão, medo sem perigo imediato e fatos passados dão `false`. `null` nos prompts que não o classificam."
+                "Perigo imediato pelo prompt `v4` (#691): ameaça ou agressão acontecendo agora, ou prisão nas últimas horas. "
+                "Desespero sem ameaça, prisão antiga e urgências sem violência dão `false`. `null` nos prompts que não o classificam."
             ),
         },
     },

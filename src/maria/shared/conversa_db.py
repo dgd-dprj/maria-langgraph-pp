@@ -143,7 +143,7 @@ class Rotulo:
     # Número do tom do assistido: 1 muito negativo, 3 neutro, 5 muito positivo. `None` até o classificador preencher.
     # No `v4` (#691) é o humor, na mesma escala (1 muito mal, 5 muito bem).
     tom: int | None = None
-    # Perigo físico agora ou iminente (`v4`, #691). `None` nos prompts que não classificam o risco.
+    # Ameaça ou agressão agora, ou prisão nas últimas horas (`v4`, #691). `None` nos prompts que não classificam o risco.
     risco: bool | None = None
 
     def __post_init__(self) -> None:
