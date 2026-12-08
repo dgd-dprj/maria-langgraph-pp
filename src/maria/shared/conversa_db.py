@@ -9,7 +9,8 @@ Três tabelas e uma de apoio, só criadas e usadas com `GRAVAR_CONVERSA=true` (d
 - `mensagens`: cada mensagem com `id` próprio, `autor` (`assistido`, `maria` ou `humano`), `turno` e `seq`.
 - `mensagens_texto`: o texto, **cifrado** (Fernet) e separado, com `expira_em` opcional. Apagar o texto não apaga a
   mensagem nem o rótulo.
-- `mensagens_rotulos`: o rótulo de tom e de violência (#649, fase 1), ligado ao `id` da mensagem.
+- `mensagens_rotulos`: o rótulo da mensagem da pessoa (#649, fase 1), ligado ao `id` da mensagem. No prompt `v4` (#691):
+  emoção, humor (no `tom`) e risco; nos antigos, emoção e violência (`v1`/`v2`) ou só o número (`v3`).
 
 Regras que valem aqui:
 
@@ -41,10 +42,28 @@ from maria.shared.logger import logger
 from maria.shared.pool import PoolAsync, criar_pool
 
 Autor = Literal["assistido", "maria", "humano"]
-Emocao = Literal["normal", "triste", "ansioso", "irritado", "vulneravel"]
+# As emoções do prompt `v4` (#691, o desenho da #299) e as dos `v1`/`v2` (#649), que continuam valendo nas linhas antigas.
+Emocao = Literal[
+    "medo",
+    "culpa",
+    "tristeza",
+    "angustia",
+    "raiva",
+    "confusao",
+    "neutra",
+    "alivio",
+    "alegria",
+    "normal",
+    "triste",
+    "ansioso",
+    "irritado",
+    "vulneravel",
+]
 Violencia = Literal["nenhuma", "possivel", "relata"]
 
-EMOCOES: tuple[Emocao, ...] = ("normal", "triste", "ansioso", "irritado", "vulneravel")
+EMOCOES_V4: tuple[Emocao, ...] = ("medo", "culpa", "tristeza", "angustia", "raiva", "confusao", "neutra", "alivio", "alegria")
+EMOCOES_ANTIGAS: tuple[Emocao, ...] = ("normal", "triste", "ansioso", "irritado", "vulneravel")
+EMOCOES: tuple[Emocao, ...] = EMOCOES_V4 + EMOCOES_ANTIGAS
 VIOLENCIAS: tuple[Violencia, ...] = ("nenhuma", "possivel", "relata")
 TOM_MINIMO = 1
 TOM_MAXIMO = 5
@@ -122,11 +141,16 @@ class Rotulo:
     tokens_saida: int | None = None
     latencia_ms: int | None = None
     # Número do tom do assistido: 1 muito negativo, 3 neutro, 5 muito positivo. `None` até o classificador preencher.
+    # No `v4` (#691) é o humor, na mesma escala (1 muito mal, 5 muito bem).
     tom: int | None = None
+    # Perigo físico agora ou iminente (`v4`, #691). `None` nos prompts que não classificam o risco.
+    risco: bool | None = None
 
     def __post_init__(self) -> None:
         if self.tom is not None and not TOM_MINIMO <= self.tom <= TOM_MAXIMO:
             raise ValueError(f"tom fora da escala {TOM_MINIMO} a {TOM_MAXIMO}")
+        if self.emocao is not None and self.emocao not in EMOCOES:
+            raise ValueError(f"emoção fora da lista: {self.emocao}")
 
 
 @dataclass(frozen=True)
@@ -146,6 +170,7 @@ class RotuloLido:
     versao_prompt: str
     criado_em: datetime | None = None
     tom: int | None = None
+    risco: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -248,7 +273,9 @@ class _StoreEmMemoria:
             return None
         lidas = []
         for m in sorted((m for m in self.mensagens if m.chat_id == chat_id), key=lambda m: m.seq):
-            rotulos = tuple(RotuloLido(r.emocao, r.violencia, r.modelo, r.versao_prompt, None, r.tom) for i, r in self.rotulos if i == m.id)
+            rotulos = tuple(
+                RotuloLido(r.emocao, r.violencia, r.modelo, r.versao_prompt, None, r.tom, r.risco) for i, r in self.rotulos if i == m.id
+            )
             lidas.append(
                 MensagemLida(
                     m.id,
@@ -334,6 +361,22 @@ _ESQUEMA = (
     # O classificador só dá o número do tom (#667): linhas novas ficam com `emocao` e `violencia` nulas; as antigas são mantidas.
     "ALTER TABLE mensagens_rotulos ALTER COLUMN violencia DROP NOT NULL",
     "ALTER TABLE mensagens_rotulos ALTER COLUMN emocao DROP NOT NULL",
+    # Prompt `v4` (#691): o risco agora (nulo nas linhas antigas) e as nove emoções novas, ao lado das cinco antigas. A troca da
+    # regra da emoção roda uma vez só: depois que a regra nova existe, o bloco não faz nada. Se duas tarefas subirem juntas e
+    # uma falhar por a outra ter criado a regra antes, ela tenta de novo depois de ESPERA_APOS_FALHA_S e passa. A lista é a de
+    # `EMOCOES` (o teste `test_regra_da_emocao_no_banco_e_a_de_EMOCOES` confere).
+    "ALTER TABLE mensagens_rotulos ADD COLUMN IF NOT EXISTS risco BOOLEAN",
+    """
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'mensagens_rotulos_emocao_v4') THEN
+        ALTER TABLE mensagens_rotulos DROP CONSTRAINT IF EXISTS mensagens_rotulos_emocao_check;
+        ALTER TABLE mensagens_rotulos ADD CONSTRAINT mensagens_rotulos_emocao_v4
+          CHECK (emocao IN ('medo', 'culpa', 'tristeza', 'angustia', 'raiva', 'confusao', 'neutra', 'alivio', 'alegria',
+                            'normal', 'triste', 'ansioso', 'irritado', 'vulneravel'));
+      END IF;
+    END $$
+    """,
     # Os relatórios de contagem: só números, nunca o texto. Dia de Brasília.
     """
     CREATE OR REPLACE VIEW mensagens_por_dia AS
@@ -363,10 +406,11 @@ _ESQUEMA = (
            COALESCE(m.flow_id, 'orquestrador') AS fluxo,
            r.emocao,
            r.violencia,
-           count(*)::int AS mensagens
+           count(*)::int AS mensagens,
+           r.risco
       FROM mensagens_rotulos r
       JOIN mensagens m ON m.id = r.mensagem_id
-     GROUP BY 1, 2, 3, 4
+     GROUP BY 1, 2, 3, 4, 6
     """,
 )
 
@@ -401,15 +445,15 @@ _LER_MENSAGENS = """
 """
 
 _LER_ROTULOS = """
-    SELECT r.mensagem_id, r.emocao, r.violencia, r.modelo, r.versao_prompt, r.criado_em, r.tom
+    SELECT r.mensagem_id, r.emocao, r.violencia, r.modelo, r.versao_prompt, r.criado_em, r.tom, r.risco
       FROM mensagens_rotulos r JOIN mensagens m ON m.id = r.mensagem_id
      WHERE m.chat_id = %s ORDER BY r.mensagem_id, r.criado_em
 """
 
 _INSERIR_ROTULO = """
     INSERT INTO mensagens_rotulos
-      (mensagem_id, emocao, violencia, modelo, versao_prompt, tokens_entrada, tokens_saida, latencia_ms, tom)
-    VALUES (%(id)s, %(emocao)s, %(violencia)s, %(modelo)s, %(versao)s, %(tin)s, %(tout)s, %(lat)s, %(tom)s)
+      (mensagem_id, emocao, violencia, modelo, versao_prompt, tokens_entrada, tokens_saida, latencia_ms, tom, risco)
+    VALUES (%(id)s, %(emocao)s, %(violencia)s, %(modelo)s, %(versao)s, %(tin)s, %(tout)s, %(lat)s, %(tom)s, %(risco)s)
     ON CONFLICT (mensagem_id, versao_prompt) DO NOTHING
  RETURNING id
 """
@@ -490,7 +534,7 @@ class _StorePostgres:
             rotulos: dict[int, list[RotuloLido]] = {}
             for r in await cursor.fetchall():
                 rotulos.setdefault(int(r["mensagem_id"]), []).append(
-                    RotuloLido(r["emocao"], r["violencia"], r["modelo"], r["versao_prompt"], r["criado_em"], r["tom"])
+                    RotuloLido(r["emocao"], r["violencia"], r["modelo"], r["versao_prompt"], r["criado_em"], r["tom"], r["risco"])
                 )
         return [
             MensagemLida(
@@ -520,6 +564,7 @@ class _StorePostgres:
                     "tout": rotulo.tokens_saida,
                     "lat": rotulo.latencia_ms,
                     "tom": rotulo.tom,
+                    "risco": rotulo.risco,
                 },
             )
             return await cursor.fetchone() is not None

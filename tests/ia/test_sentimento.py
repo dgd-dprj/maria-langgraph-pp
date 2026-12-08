@@ -1,4 +1,4 @@
-"""Tom e violência da mensagem (#649): anonimização, leitura da saída do modelo e o caminho que nunca levanta."""
+"""Emoção, humor e risco da mensagem (#649, #691): anonimização, leitura da saída do modelo e o caminho que nunca levanta."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from maria.ia import sentimento
-from maria.ia.sentimento import anonimizar, classificar_mensagem, interpretar
+from maria.ia.sentimento import Leitura, anonimizar, classificar_mensagem, interpretar
 
 
 def test_anonimizar_tira_cpf_telefone_processo_e_email() -> None:
@@ -25,18 +25,23 @@ def test_anonimizar_deixa_numeros_curtos_e_o_resto_do_texto() -> None:
 @pytest.mark.parametrize(
     ("saida", "esperado"),
     [
-        ("2", 2),
-        ("1", 1),
-        (" 3 ", 3),
-        ("<think>pensando em 4 ou 5</think>1", 1),
-        ("5\n", 5),
+        ("medo 2 0", Leitura("medo", 2, False)),
+        ("angustia 1 1", Leitura("angustia", 1, True)),
+        ("Angústia 1 0", Leitura("angustia", 1, False)),
+        ("confusão, 3, 0", Leitura("confusao", 3, False)),
+        (" alívio 4 0\n", Leitura("alivio", 4, False)),
+        ("<think>talvez medo 1 1</think>neutra 3 0", Leitura("neutra", 3, False)),
+        ("raiva 2 0. Correção: raiva 1 0", Leitura("raiva", 1, False)),
     ],
 )
-def test_interpretar_le_o_numero(saida: str, esperado: int) -> None:
+def test_interpretar_le_emocao_humor_e_risco(saida: str, esperado: Leitura) -> None:
     assert interpretar(saida) == esperado
 
 
-@pytest.mark.parametrize("saida", ["", "não sei", "0", "6", "T3", "12"])
+@pytest.mark.parametrize(
+    "saida",
+    ["", "não sei", "2", "medo", "medo 6 0", "medo 0 0", "medo 2 2", "triste 2 0", "medonho 2 0", "T30", "medo 12 0"],
+)
 def test_interpretar_descarta_saida_fora_do_formato(saida: str) -> None:
     assert interpretar(saida) is None
 
@@ -51,11 +56,20 @@ async def test_em_ambiente_de_teste_nunca_chama_o_bedrock(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(sentimento, "_chamar", proibido)
     rotulo = await classificar_mensagem("qualquer coisa")
-    assert rotulo is not None and rotulo.modelo == "mock" and (rotulo.emocao, rotulo.violencia) == (None, None)
-    assert rotulo.tom == 3
-    monkeypatch.setenv("MOCK_SENTIMENTO", "1")
+    assert rotulo is not None and rotulo.modelo == "mock" and rotulo.versao_prompt == "v4"
+    assert (rotulo.emocao, rotulo.tom, rotulo.risco, rotulo.violencia) == ("neutra", 3, False, None)
+
+
+@pytest.mark.parametrize(
+    ("mock", "esperado"),
+    [("medo 2 1", ("medo", 2, True)), ("1", ("neutra", 1, False)), ("bobagem", ("neutra", 3, False))],
+)
+async def test_mock_aceita_o_formato_novo_e_o_numero_antigo(
+    monkeypatch: pytest.MonkeyPatch, mock: str, esperado: tuple[str, int, bool]
+) -> None:
+    monkeypatch.setenv("MOCK_SENTIMENTO", mock)
     rotulo = await classificar_mensagem("qualquer coisa")
-    assert rotulo is not None and (rotulo.emocao, rotulo.violencia, rotulo.tom) == (None, None, 1)
+    assert rotulo is not None and (rotulo.emocao, rotulo.tom, rotulo.risco) == esperado
 
 
 async def test_com_o_modelo_manda_o_texto_anonimizado_e_guarda_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -65,21 +79,29 @@ async def test_com_o_modelo_manda_o_texto_anonimizado_e_guarda_tokens(monkeypatc
 
     def falso(texto: str, modelo: str) -> dict[str, Any]:
         enviado.append((texto, modelo))
-        return _resposta_do_modelo("1")
+        return _resposta_do_modelo("medo 1 1")
 
     monkeypatch.setattr(sentimento, "_chamar", falso)
     rotulo = await classificar_mensagem("Ele me bateu, meu CPF é 123.456.789-09")
     assert enviado == [("Ele me bateu, meu CPF é [número]", "modelo-de-teste")]
     assert rotulo is not None
-    assert (rotulo.emocao, rotulo.tom, rotulo.violencia, rotulo.modelo, rotulo.versao_prompt) == (
-        None,
+    assert (rotulo.emocao, rotulo.tom, rotulo.risco, rotulo.violencia, rotulo.modelo, rotulo.versao_prompt) == (
+        "medo",
         1,
+        True,
         None,
         "modelo-de-teste",
-        "v3",
+        "v4",
     )
     assert (rotulo.tokens_entrada, rotulo.tokens_saida) == (120, 3)
     assert rotulo.latencia_ms is not None
+
+
+def test_o_prompt_lista_as_nove_emocoes_e_o_risco_estreito() -> None:
+    for emocao in ("medo", "culpa", "tristeza", "angustia", "raiva", "confusao", "neutra", "alivio", "alegria"):
+        assert emocao in sentimento.PROMPT
+    assert "inclusive prisão, medo sem perigo imediato, desespero e fatos passados" in sentimento.PROMPT
+    assert sentimento.PROMPT.endswith("/no_think")
 
 
 async def test_falha_do_modelo_vira_none_sem_texto_no_log(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
