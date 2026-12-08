@@ -17,7 +17,7 @@ _SENTE = re.compile(r"\b(fico|estou|fiquei)\s+(muito\s+)?(feliz|triste|contente)
 
 def _todas_as_mensagens() -> list[Mensagem]:
     mensagens = [abertura(e, h, r) for e in get_args(Emocao) for h in range(1, 6) for r in (False, True)]
-    mensagens += [depois_do_medo(conducao.OPCAO_CONTINUAR), depois_do_medo(conducao.OPCAO_DEPOIS), menu()]
+    mensagens += [depois_do_medo(True), depois_do_medo(False), menu()]
     mensagens += [pessoa_citada("seu filho", v) for v in (0, 1)] + [pessoa_citada("sua mãe", v) for v in (0, 1)]
     mensagens += [
         segunda_pergunta(["pessoa_presa", "violencia_domestica"]),
@@ -50,12 +50,21 @@ def test_risco_vem_antes_de_tudo() -> None:
     assert "190" in texto and "180" in texto
 
 
-def test_medo_pergunta_pela_seguranca_com_dois_botoes() -> None:
+def test_medo_pergunta_pela_seguranca_com_sim_e_nao() -> None:
     mensagem = abertura("medo", 2, False)
-    assert mensagem.ids == ("ac-med-1", "med-seg-1")
-    assert mensagem.opcoes == ("Continuar a conversa", "Falar depois")
-    assert "180" in depois_do_medo("Falar depois").texto
-    assert depois_do_medo("Continuar a conversa").texto.endswith("Quer me contar o que aconteceu?")
+    assert mensagem.ids == ("med-seg-1",)
+    assert mensagem.opcoes == ("Sim", "Não")
+    assert mensagem.texto.endswith("Podemos conversar agora?")
+    assert "180" in depois_do_medo(False).texto
+    assert depois_do_medo(True).texto.endswith("Quer me contar o que aconteceu?")
+
+
+def test_sigilo_fica_fora_ate_a_confirmacao() -> None:
+    """D3: a frase do sigilo não entra em nenhuma mensagem enquanto a Defensoria não confirmar."""
+    ids = {f.id for f in conducao.todas_as_frases()}
+    assert conducao.SIGILO_A_CONFIRMAR.id not in ids
+    for humor in range(1, 6):
+        assert "sigilo" not in abertura("medo", humor, False).texto
 
 
 @pytest.mark.parametrize(

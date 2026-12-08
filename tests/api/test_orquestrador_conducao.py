@@ -69,17 +69,28 @@ async def test_menu_com_o_numero_do_assunto_abre_o_fluxo(
     assert corpo["flowId"] == ID_PESSOA_PRESA
 
 
-async def test_medo_tem_dois_botoes_e_falar_depois_traz_o_180(
+async def test_medo_pergunta_sim_ou_nao_e_o_nao_traz_o_180(
     cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch, sem_assunto: None
 ) -> None:
     monkeypatch.setenv("CONDUCAO_RELATO_VAGO", "true")
     monkeypatch.setenv("MOCK_SENTIMENTO", "medo 2 0")
     chat = _chat()
     corpo = await _falar(cliente, auth, chat, mensagem="tenho medo de falar, ele pode ver")
-    assert corpo["tipoResposta"] == "opcoes"
-    assert corpo["opcoes"] == ["Continuar a conversa", "Falar depois"]
-    corpo = await _falar(cliente, auth, chat, resposta="Falar depois")
+    assert corpo["tipoResposta"] == "sim_nao"
+    assert corpo["opcoes"] == ["Sim", "Não"]
+    corpo = await _falar(cliente, auth, chat, resposta="Não")
     assert (corpo["tipoResposta"], corpo["resposta"]) == ("texto", conducao.MEDO_DEPOIS.texto)
+
+
+async def test_medo_com_sim_a_maria_pede_para_contar(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch, sem_assunto: None
+) -> None:
+    monkeypatch.setenv("CONDUCAO_RELATO_VAGO", "true")
+    monkeypatch.setenv("MOCK_SENTIMENTO", "medo 2 0")
+    chat = _chat()
+    await _falar(cliente, auth, chat, mensagem="tenho medo de falar, ele pode ver")
+    corpo = await _falar(cliente, auth, chat, resposta="Sim")
+    assert corpo["resposta"] == conducao.MEDO_CONTINUAR.texto
 
 
 async def test_risco_traz_o_190_e_o_180(

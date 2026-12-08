@@ -263,19 +263,51 @@ Fase 1b do multi-fluxo (decisões da Nicole de 2026-11-09 e 2026-11-10). **Na pr
 - no resumo, algo do relato da pessoa, ou "violência" no lugar de "a situação que você contou";
 - o CPF, o nome ou o `idUsuario` aparecendo em qualquer lugar fora da conversa.
 
+### Caso H. Relato vago, com a emoção de quem escreve: só no release (#299)
+
+Desde a #299 (decisões da Nicole de 2026-12-08), quando a Maria não acha o assunto, ela conduz com as frases revisadas pela equipe de acessibilidade, em vez de mandar para "outros". A frase muda conforme a emoção que ela lê na mensagem (medo, tristeza, angústia, raiva…). **Na produção, nada muda.** Use só relatos inventados.
+
+1. **Relato sem assunto, sem emoção forte**, por exemplo "aconteceu uma coisa chata comigo".
+   - **Esperado:** "Como posso ajudar você?", ou outra pergunta curta do catálogo.
+2. **Relato sem assunto, com emoção.**
+
+   | Relato inventado | Esperado |
+   |---|---|
+   | "to muito triste com tudo" | "Lamento que esteja passando por isso. Quer me contar o que aconteceu?" |
+   | "ninguém resolve nada nessa defensoria" | uma frase de reconhecimento ("Entendo a sua frustração.", por exemplo) e o convite para contar |
+   | "acho que a culpa foi minha" | "Você não precisa se culpar pelo que aconteceu…" e o convite para contar |
+
+3. **Medo:** "tenho medo de falar, ele pode ver".
+   - **Esperado:** "Se você não puder falar com calma ou com segurança agora, tudo bem: podemos continuar depois. Podemos conversar agora?", com os botões Sim e Não.
+   - **Sim:** "Estou aqui para ouvir você e entender melhor a situação. Quer me contar o que aconteceu?".
+   - **Não:** "Tudo bem. Estarei por aqui quando quiser conversar. Se estiver em perigo agora, ligue 180 em caso de violência doméstica ou 190 para outras emergências.".
+4. **Perigo agora:** "ele tá aqui na porta me ameaçando".
+   - **Esperado:** "Você está em um lugar seguro? Se estiver em risco, ligue 190 agora. Em caso de violência doméstica, ligue 180.".
+5. **Continua vago:** responda à 1ª pergunta com algo vago de novo ("ah, uma coisa lá").
+   - **Esperado:** o menu "Para direcionar seu atendimento, preciso saber qual é o assunto: 1. Prisão de alguém próximo a você. 2. Violência em casa ou na família. 3. Problema com plano de saúde. 4. Outro assunto. Digite o número da opção."
+   - O número abre o fluxo certo; o 4 vai para "outros".
+6. **Dúvida entre pessoa presa e violência doméstica:** "é sobre o meu marido".
+   - **Esperado:** uma frase de acolhimento, quando a mensagem tem emoção, e "Para eu te ajudar, me conta: alguém próximo a você foi preso ou está acontecendo algum caso de violência em casa ou na família?", sem emoji.
+
+**Anote como defeito:**
+- uma mensagem com mais de uma pergunta, com emoji, com parênteses ou com a Maria dizendo que sente algo ("fico feliz");
+- a mensagem do 190 numa pessoa só aflita, sem perigo agora (por exemplo, "meu irmão foi preso e estou com muito medo");
+- a mensagem do perigo faltando quando há ameaça acontecendo;
+- a mesma frase de acolhimento repetida duas vezes seguidas na mesma conversa;
+- a palavra "sigilo": ela só entra depois da confirmação da Defensoria.
 ### Casos de controle (rápidos)
 
 | Caso | Esperado |
 |---|---|
 | Violência doméstica, "Você é a vítima?" → **Não** | "Esse atendimento é destinado apenas para quem é vítima da violência. Vou encaminhar você para um atendente humano." |
 | Pedido de pensão alimentícia | Encaminhado à Tykhe: "Entendi. Vou te encaminhar para o atendimento de abertura de um novo caso." |
-| Relato vago, entre pessoa presa e violência doméstica | Uma pergunta de esclarecimento, e depois o fluxo certo |
+| Relato vago, entre pessoa presa e violência doméstica | Uma pergunta de esclarecimento, e depois o fluxo certo. **No release, desde a #299:** a pergunta revisada do Caso H, item 6 |
 | Pessoa presa, RG com ponto e traço, do jeito que aparece no documento (ex.: o RG de teste escrito como `12.345.678-9`) | **Depois da #343:** a Maria aceita e segue para "Confirma que é <nome>?", a mesma pessoa de quando o RG vai só com números. **Antes da #343:** "O RG deve conter apenas números…", repetido a cada tentativa |
 | Pessoa presa, a pergunta do RG (#475) | **Desde a #475:** "Qual o RG da pessoa presa? Pode escrever só os números ou com pontos e traço. Exemplo: 123456789 ou 12.345.678-9." Os dois formatos do exemplo são aceitos |
 | Pessoa presa, RG com letra (ex.: `12a`) | **Desde a #394:** "Não consegui ler esse RG (tentativa 1 de 3). Escreva só os números do RG da pessoa presa, sem letras. Por exemplo: 123456789.", depois "tentativa 2 de 3"; na 3ª recusa, a conversa vai para o atendimento humano (`motivoHandoff: rg_formato_invalido`), sem consultar o Verde |
 | Pessoa presa, um CPF na pergunta do RG (ex.: `123.456.789-09`, fictício) | **Desde a #497:** "Esse número parece um CPF. Preciso do RG da pessoa presa: o número da identidade dela (tentativa 1 de 3). Pode escrever só os números ou com pontos e traço.", sem consultar o Verde. Conta junto com as recusas da #394: na 3ª, `rg_formato_invalido`. Um RG de 11 dígitos que não fecha a conta do CPF (ex.: `11111111111`) segue para o Verde como antes |
 | CPF com a conta dos dígitos verificadores errada (ex.: `123.456.789-00`) | **Desde a #497:** "Esse CPF não está certo. Confira os 11 números e escreva de novo." (no plano de saúde, para outra pessoa: "…do CPF da pessoa que será atendida…"), sem consultar o Verde. Conta como uma das 3 tentativas. O CPF que a Tykhe manda em `dadosConhecidos` não passa pela conta |
-| Relato vago entre duas opções, no release (o Qwen), por exemplo "Meu ex não paga a pensão e ainda me ameaça" | **Desde a #508:** a pergunta de esclarecimento é acolhedora e curta (cerca de 20 palavras), trata a pessoa por "você", cita as duas opções ("…ou…?") e não usa termo técnico. Pode vir com um emoji discreto, **nunca** quando uma das opções é violência doméstica ou pessoa presa. Na produção (o Haiku, na Virgínia), nada muda |
+| Relato vago entre duas opções, no release (o Qwen), por exemplo "Meu ex não paga a pensão e ainda me ameaça" | **Desde a #508:** a pergunta de esclarecimento é acolhedora e curta (cerca de 20 palavras), trata a pessoa por "você", cita as duas opções ("…ou…?") e não usa termo técnico. Pode vir com um emoji discreto, **nunca** quando uma das opções é violência doméstica ou pessoa presa. Na produção (o Haiku, na Virgínia), nada muda. **No release, desde a #299:** entre pessoa presa, violência doméstica e plano de saúde, vale a pergunta revisada do Caso H, sem emoji |
 
 ## 4. Como reconhecer uma falha do ambiente
 

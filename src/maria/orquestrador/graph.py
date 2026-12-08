@@ -269,20 +269,15 @@ async def _ler_a_emocao(state: OrquestradorState) -> LeituraNaHora | None:
     return await ler_na_hora(texto) if isinstance(texto, str) and texto.strip() else None
 
 
-def _escolheu(resposta: str, opcao: str, numero: str) -> bool:
-    return expressao_normalizada(resposta) in {expressao_normalizada(opcao), numero}
-
-
 def _resposta_da_conducao(
     state: OrquestradorState, motivo: str, resposta: str, por_id: Mapping[str, CandidatoOrquestrador]
 ) -> dict[str, Any] | None:
     """Os botões do medo e o número do menu, sem IA. Fora disso, None: a IA classifica a resposta."""
     if motivo == MOTIVO_CONDUCAO_MEDO:
-        for opcao, numero in ((conducao.OPCAO_CONTINUAR, "1"), (conducao.OPCAO_DEPOIS, "2")):
-            if _escolheu(resposta, opcao, numero):
-                texto = conducao.depois_do_medo(opcao).texto
-                return {"perguntaPronta": MOTIVO_CONDUCAO, "perguntaProntaTexto": texto, "conducaoOpcoes": None, **_SEM_TOKENS}
-        return None
+        if not (_fila.aceitou(resposta) or _fila.recusou(resposta)):
+            return None
+        texto = conducao.depois_do_medo(_fila.aceitou(resposta)).texto
+        return {"perguntaPronta": MOTIVO_CONDUCAO, "perguntaProntaTexto": texto, "conducaoOpcoes": None, **_SEM_TOKENS}
     if motivo == MOTIVO_CONDUCAO_MENU and (achado := _RESPOSTA_DO_MENU.fullmatch(expressao_normalizada(resposta) or "")):
         escolhido = _FLUXO_DO_MENU.get(achado.group(1))
         if escolhido is None:  # 4. Outro assunto
@@ -508,15 +503,15 @@ async def pedir_desambiguacao(state: OrquestradorState) -> dict[str, Any]:
     # Tipo "texto" (não "opcoes") de propósito, decisão de 2026-09-11: os nomes
     # internos dos candidatos como menu soavam técnicos. Sem a chave `opcoes`.
     pergunta = _js.coalesce(state.get("perguntaAtualTexto"), TEXTO_PEDIR_DESAMBIGUACAO_PADRAO)
-    # #299: a pergunta de segurança do medo tem dois botões; o tipo `opcoes` já existe no contrato (lista de assuntos, #450).
+    # #299: a pergunta de segurança do medo é Sim/Não, com os botões que a Tykhe já mostra (como a pergunta da ordem, #435).
     botoes = state.get("conducaoOpcoes")
     if botoes:
-        resposta = interrupt({"pergunta": pergunta, "tipo": "opcoes", "opcoes": list(botoes)})
+        resposta = interrupt({"pergunta": pergunta, "tipo": "sim_nao", "opcoes": list(botoes)})
     else:
         resposta = interrupt({"pergunta": pergunta, "tipo": "texto"})
     nova_rodada = cast(int, _js.coalesce(state.get("rodada"), 0)) + 1
     # O botão escolhido não é relato: não entra na `mensagem` que vai para a classificação.
-    if botoes and isinstance(resposta, str) and expressao_normalizada(resposta) in {expressao_normalizada(b) for b in botoes} | {"1", "2"}:
+    if botoes and isinstance(resposta, str) and (_fila.aceitou(resposta) or _fila.recusou(resposta)):
         pronta_botao = {"respostaDaPerguntaPronta": resposta} if state.get("perguntaPronta") else {}
         return {"rodada": nova_rodada, "conducaoOpcoes": None, **pronta_botao}
     # candidatosRestantes NÃO é tocado: a próxima rodada reaproveita o mesmo
