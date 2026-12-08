@@ -75,8 +75,7 @@ ACOLHIMENTO: Mapping[Emocao, tuple[Frase, ...]] = MappingProxyType(
             _f("ac-cul-2", "Pedir ajuda é um passo importante. Você não precisa passar por isso sem apoio.", "ajuste_aprovado"),
         ),
         "medo": (
-            # D3: "sigilo" só fica se for verdade no atendimento da Defensoria; confirmar antes de ligar.
-            _f("ac-med-1", "O que você compartilhar comigo será tratado com sigilo."),
+            # D3: a frase do sigilo ("ac-med-1") fica fora até a Defensoria confirmar que é verdade (`SIGILO_A_CONFIRMAR`).
             _f("ac-med-2", "A Defensoria está aqui para ajudar você. Vamos entender sua situação e orientar sobre os próximos passos."),
             _f("ac-med-3", "Você fez bem em procurar ajuda. A Defensoria está aqui para ajudar você!"),
         ),
@@ -107,12 +106,18 @@ CONVITE: Mapping[Emocao, tuple[Frase, ...]] = MappingProxyType(
     }
 )
 
-# ── Medo: segurança antes de tudo (resposta 3 da Débora; D4: os botões dependem da Tykhe) ──
+# D3: só volta ao rodízio do medo quando a Defensoria confirmar que o que a pessoa conta é mesmo tratado com sigilo.
+SIGILO_A_CONFIRMAR = _f("ac-med-1", "O que você compartilhar comigo será tratado com sigilo.")
+
+# ── Medo: segurança antes de tudo (resposta 3 da Débora) ──
+# D4: a Débora sugeriu os botões "Continuar a conversa" / "Falar depois", mas o fluxo da Tykhe só garante botões no Sim/Não
+# (`teste-tykhe/fluxo-orquestrador-minimo.json`: outro tipo vira texto). Por isso, Sim/Não com "Podemos conversar agora?".
 MEDO_SEGURANCA = _f(
-    "med-seg-1", "Se você não puder falar com calma ou com segurança agora, tudo bem: podemos continuar depois.", "revisao_e_resposta"
+    "med-seg-1",
+    "Se você não puder falar com calma ou com segurança agora, tudo bem: podemos continuar depois. Podemos conversar agora?",
+    "ajuste_aprovado",
 )
-OPCAO_CONTINUAR = "Continuar a conversa"
-OPCAO_DEPOIS = "Falar depois"
+OPCOES_DO_MEDO: tuple[str, ...] = ("Sim", "Não")
 MEDO_CONTINUAR = _f("med-cont-1", "Estou aqui para ouvir você e entender melhor a situação. Quer me contar o que aconteceu?")
 # Resposta 4 da Débora: o 180 junto do 190.
 MEDO_DEPOIS = _f(
@@ -202,8 +207,8 @@ def abertura(emocao: str, humor: int, risco: bool, ultimas: Mapping[str, str] | 
     grupo = _grupo_da_emocao(emocao, humor)
     acolhe = proxima(ACOLHIMENTO[grupo], ultimas.get(f"acolhimento:{grupo}"))
     if grupo == "medo":
-        partes = [p for p in (acolhe, MEDO_SEGURANCA) if p is not None]
-        return Mensagem(" ".join(p.texto for p in partes), tuple(p.id for p in partes), (OPCAO_CONTINUAR, OPCAO_DEPOIS))
+        # Só a pergunta de segurança: com o acolhimento, a mensagem passaria de duas frases. O acolhimento vem depois do Sim.
+        return Mensagem(MEDO_SEGURANCA.texto, (MEDO_SEGURANCA.id,), OPCOES_DO_MEDO)
     convite = proxima(CONVITE[grupo], ultimas.get(f"convite:{grupo}"))
     partes = [p for p in (acolhe, convite) if p is not None]
     return Mensagem(" ".join(p.texto for p in partes), tuple(p.id for p in partes))
@@ -233,9 +238,9 @@ def guardar_ultimas(ultimas: Mapping[str, str] | None, mensagem: Mensagem) -> di
     return novas
 
 
-def depois_do_medo(opcao: str) -> Mensagem:
-    """A resposta aos botões da pergunta de segurança."""
-    frase = MEDO_DEPOIS if opcao == OPCAO_DEPOIS else MEDO_CONTINUAR
+def depois_do_medo(pode_conversar: bool) -> Mensagem:
+    """A resposta ao Sim/Não da pergunta de segurança: Sim, a Maria ouve; Não, ela espera e lembra o 180 e o 190."""
+    frase = MEDO_CONTINUAR if pode_conversar else MEDO_DEPOIS
     return Mensagem(frase.texto, (frase.id,))
 
 
