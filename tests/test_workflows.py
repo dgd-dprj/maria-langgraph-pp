@@ -48,8 +48,18 @@ def test_ci_dispara_em_pr_para_develop_staging_e_main() -> None:
 def test_deploys_seguem_o_gitlab_flow() -> None:
     # #427: develop é dev (sem deploy), staging alimenta o release (QA), main é a produção.
     # A produção não mudou: continua disparando só em main.
-    assert _gatilhos(_carregar("deploy-release.yml")) == {"push": {"branches": ["staging"]}}
+    # #689: o release também dispara à mão (workflow_dispatch), para repetir a publicação que não começou.
+    assert _gatilhos(_carregar("deploy-release.yml")) == {"push": {"branches": ["staging"]}, "workflow_dispatch": None}
     assert _gatilhos(_carregar("deploy-prod.yml")) == {"push": {"branches": ["main"]}}
+
+
+def test_release_a_mao_so_publica_a_staging() -> None:
+    # #689: o disparo manual deixa escolher a branch; os dois jobs só rodam na staging, para nada fora dela
+    # (sem PR nem QA) chegar ao release.
+    jobs = _carregar("deploy-release.yml")["jobs"]
+    assert set(jobs) == {"test", "deploy"}
+    for job in jobs.values():
+        assert job["if"] == "github.ref == 'refs/heads/staging'"
 
 
 def _origem_do_pr(destino: str, origem: str) -> int:
