@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, cast
 
 Emocao = Literal["medo", "culpa", "tristeza", "angustia", "raiva", "confusao", "neutra", "alivio", "alegria"]
 Origem = Literal["revisao", "revisao_e_resposta", "ajuste_aprovado"]
@@ -187,11 +187,13 @@ def proxima(frases: Sequence[Frase], ultima: str | None) -> Frase | None:
     return frases[(ids.index(ultima) + 1) % len(frases)]
 
 
-def _grupo_da_emocao(emocao: Emocao, humor: int) -> Emocao:
-    return "angustia" if humor == 1 and emocao in _LEVES else emocao
+def _grupo_da_emocao(emocao: str, humor: int) -> Emocao:
+    """A família de frases: emoção fora das nove (das versões antigas do prompt) conta como neutra."""
+    grupo: Emocao = cast(Emocao, emocao) if emocao in ACOLHIMENTO else "neutra"
+    return "angustia" if humor == 1 and grupo in _LEVES else grupo
 
 
-def abertura(emocao: Emocao, humor: int, risco: bool, ultimas: Mapping[str, str] | None = None) -> Mensagem:
+def abertura(emocao: str, humor: int, risco: bool, ultimas: Mapping[str, str] | None = None) -> Mensagem:
     """A 1ª mensagem da condução, depois de um relato vago: risco desvia para a mensagem fixa; medo pergunta pela segurança,
     com dois botões; o resto é acolhimento (se a emoção tiver) e o convite. `ultimas` guarda o id da última frase por grupo."""
     ultimas = ultimas or {}
@@ -205,6 +207,30 @@ def abertura(emocao: Emocao, humor: int, risco: bool, ultimas: Mapping[str, str]
     convite = proxima(CONVITE[grupo], ultimas.get(f"convite:{grupo}"))
     partes = [p for p in (acolhe, convite) if p is not None]
     return Mensagem(" ".join(p.texto for p in partes), tuple(p.id for p in partes))
+
+
+def com_acolhimento(emocao: str, humor: int, pergunta: Mensagem, ultimas: Mapping[str, str] | None = None) -> Mensagem:
+    """O acolhimento da emoção antes de uma pergunta pronta (a 2ª pergunta, com os assuntos possíveis). Sem botões: no medo,
+    vale só a frase de acolhimento, e a pergunta de segurança fica para a abertura."""
+    grupo = _grupo_da_emocao(emocao, humor)
+    acolhe = proxima(ACOLHIMENTO[grupo], (ultimas or {}).get(f"acolhimento:{grupo}"))
+    if acolhe is None:
+        return pergunta
+    return Mensagem(f"{acolhe.texto} {pergunta.texto}", (acolhe.id, *pergunta.ids), pergunta.opcoes)
+
+
+def guardar_ultimas(ultimas: Mapping[str, str] | None, mensagem: Mensagem) -> dict[str, str]:
+    """As últimas frases por grupo, atualizadas com as da mensagem (para o rodízio da próxima)."""
+    novas = dict(ultimas or {})
+    for emocao, frases in ACOLHIMENTO.items():
+        for frase in frases:
+            if frase.id in mensagem.ids:
+                novas[f"acolhimento:{emocao}"] = frase.id
+    for emocao, frases in CONVITE.items():
+        for frase in frases:
+            if frase.id in mensagem.ids:
+                novas[f"convite:{emocao}"] = frase.id
+    return novas
 
 
 def depois_do_medo(opcao: str) -> Mensagem:
