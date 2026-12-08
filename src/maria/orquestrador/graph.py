@@ -18,6 +18,8 @@ Pontos onde a tradução ingênua muda o comportamento (spec 06, seção 3):
 from __future__ import annotations
 
 import asyncio
+import os
+import re
 from collections.abc import Hashable, Mapping
 from typing import Any, Literal, cast
 
@@ -25,14 +27,22 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from maria.fluxos import ID_PROBLEMAS_PLANO_SAUDE, catalogo_para_classificacao, fluxo_em_teste_liga
+from maria.fluxos import (
+    ID_PESSOA_PRESA,
+    ID_PROBLEMAS_PLANO_SAUDE,
+    ID_VIOLENCIA_DOMESTICA,
+    catalogo_para_classificacao,
+    fluxo_em_teste_liga,
+)
 from maria.fluxos._fabrica import FabricaGrafo, GrafoCompilado
 from maria.ia.classificar_fluxos import classificar_fluxos_plausiveis
 from maria.ia.classificar_necessidades import classificar_necessidades
 from maria.ia.desambiguar import CandidatoParaDesambiguar, gerar_pergunta_desambiguacao
+from maria.ia.sentimento import Leitura, LeituraNaHora, ler_na_hora
 from maria.ia.sumarizar import sumarizar_relato
+from maria.orquestrador import conducao
 from maria.orquestrador import fila as _fila
-from maria.orquestrador.atalho import atalho_pela_palavra
+from maria.orquestrador.atalho import atalho_pela_palavra, expressao_normalizada
 from maria.orquestrador.relato_vago import (
     SEGUNDA_PERGUNTA,
     destino_da_resposta,
@@ -126,11 +136,13 @@ async def classificar(state: OrquestradorState) -> dict[str, Any]:
         if (resposta := _depois_da_pergunta_pronta(state, catalogo_completo)) is not None:
             return resposta
         limpar = {"perguntaPronta": None}
+    primeira = pool is None
     if pool is None:
         # A rota sempre manda `mensagem` no 1º invoke (`body.mensagem ?? ""`).
         pool = await buscar_candidatos(cast(str, state.get("mensagem", _js.AUSENTE)), CANDIDATOS_MAXIMOS, catalogo_completo)
     if fluxo_em_teste_liga():
-        return {**await _classificar_por_necessidades(state, catalogo_completo, pool), **limpar}
+        resultado_necessidades = {**await _classificar_por_necessidades(state, catalogo_completo, pool), **limpar}
+        return await _talvez_conduzir(state, catalogo_completo, resultado_necessidades, primeira)
     resultado = await classificar_fluxos_plausiveis(texto_para_classificacao(state), pool)
     por_id: dict[str, CandidatoOrquestrador] = {c["id"]: c for c in catalogo_completo}
     # `Map.get` com um valor que não é chave devolve undefined; `dict.get` com
@@ -140,12 +152,144 @@ async def classificar(state: OrquestradorState) -> dict[str, Any]:
     # Sempre o 1º nó da rodada: sobrescreve (não soma) de propósito, é o início
     # da contagem desta rodada (issue #34). tokensGastosConversa tem reducer de
     # soma; aqui vai só o DELTA desta chamada.
-    return {
+    classificado = {
         "candidatosRestantes": plausiveis,
         "tokensGastosRodada": resultado.get("tokensTotal"),
         "tokensGastosConversa": _delta_tokens(resultado),
         **limpar,
     }
+    return await _talvez_conduzir(state, catalogo_completo, classificado, primeira)
+
+
+# ── Condução do relato vago (#299), só com CONDUCAO_RELATO_VAGO=true ───────────
+# Quando a IA não acha o assunto, a Maria pergunta com as frases do catálogo (`conducao.py`, revisadas pela equipe de
+# acessibilidade), escolhidas pela emoção lida na hora (`ia.sentimento`, prompt v4), em vez de mandar para "outros". Na dúvida
+# entre pessoa presa, violência doméstica e plano de saúde, a 2ª pergunta revisada entra no lugar da pergunta gerada pela IA.
+# A emoção lida nunca fica no estado nem vai para o log.
+MOTIVO_CONDUCAO = "conducao"
+MOTIVO_CONDUCAO_MEDO = "conducao_medo"
+MOTIVO_CONDUCAO_MENU = "conducao_menu"
+_MOTIVOS_DA_CONDUCAO = frozenset({MOTIVO_CONDUCAO, MOTIVO_CONDUCAO_MEDO, MOTIVO_CONDUCAO_MENU})
+_ASSUNTO_DO_FLUXO: dict[str, conducao.Assunto] = {
+    ID_PESSOA_PRESA: "pessoa_presa",
+    ID_VIOLENCIA_DOMESTICA: "violencia_domestica",
+    ID_PROBLEMAS_PLANO_SAUDE: "plano_de_saude",
+}
+_FLUXO_DO_MENU = {"1": ID_PESSOA_PRESA, "2": ID_VIOLENCIA_DOMESTICA, "3": ID_PROBLEMAS_PLANO_SAUDE}
+_RESPOSTA_DO_MENU = re.compile(r"(?:opcao |numero )?([1-4])")
+_SEM_EMOCAO = Leitura("neutra", 3, False)
+
+
+def conducao_ligada() -> bool:
+    """`CONDUCAO_RELATO_VAGO=true` liga a condução (só no release, até o teste da equipe). Ausente: o caminho de antes."""
+    return os.environ.get("CONDUCAO_RELATO_VAGO", "").strip().lower() == "true"
+
+
+def _com_tokens_da_leitura(resultado: dict[str, Any], lido: LeituraNaHora | None) -> dict[str, Any]:
+    """Soma os tokens da leitura da emoção aos da rodada e da conversa (#34)."""
+    if lido is None or lido.tokens_entrada + lido.tokens_saida == 0:
+        return {}
+    total = lido.tokens_entrada + lido.tokens_saida
+    delta = resultado.get("tokensGastosConversa") or {"input": 0, "output": 0, "total": 0}
+    return {
+        "tokensGastosRodada": somar_tokens_rodada(resultado.get("tokensGastosRodada"), total),
+        "tokensGastosConversa": {
+            "input": delta["input"] + lido.tokens_entrada,
+            "output": delta["output"] + lido.tokens_saida,
+            "total": delta["total"] + total,
+        },
+    }
+
+
+def _perguntar_na_conducao(catalogo: list[CandidatoOrquestrador], motivo: str, mensagem: conducao.Mensagem) -> dict[str, Any]:
+    """A pergunta da condução vira a pergunta pronta da desambiguação, com o catálogo inteiro como candidatos."""
+    return {
+        "candidatosRestantes": list(catalogo),
+        "fila": None,
+        "perguntaPronta": motivo,
+        "perguntaProntaTexto": mensagem.texto,
+        "conducaoOpcoes": list(mensagem.opcoes) or None,
+    }
+
+
+async def _talvez_conduzir(
+    state: OrquestradorState, catalogo: list[CandidatoOrquestrador], resultado: dict[str, Any], primeira: bool
+) -> dict[str, Any]:
+    if not conducao_ligada() or resultado.get("fila") or len(catalogo) < 2:
+        return resultado
+    candidatos: list[CandidatoOrquestrador] = resultado.get("candidatosRestantes") or []
+    tentativa = state.get("conducaoTentativa") or 0
+    ultimas = state.get("conducaoUltimas") or {}
+    if not candidatos:
+        if state.get("conducaoMenu"):
+            return resultado  # nem o menu resolveu: "outros", como antes
+        if tentativa >= 1:
+            return {
+                **resultado,
+                **_perguntar_na_conducao(catalogo, MOTIVO_CONDUCAO_MENU, conducao.menu()),
+                "conducaoTentativa": tentativa + 1,
+                "conducaoMenu": True,
+            }
+        lido = await _ler_a_emocao(state)
+        leitura = lido.leitura if lido else _SEM_EMOCAO
+        mensagem = conducao.abertura(leitura.emocao, leitura.humor, leitura.risco, ultimas)
+        return {
+            **resultado,
+            **_com_tokens_da_leitura(resultado, lido),
+            **_perguntar_na_conducao(catalogo, MOTIVO_CONDUCAO_MEDO if mensagem.opcoes else MOTIVO_CONDUCAO, mensagem),
+            "conducaoTentativa": 1,
+            "conducaoUltimas": conducao.guardar_ultimas(ultimas, mensagem),
+            "relatoVago": state.get("relatoVago") or MOTIVO_CONDUCAO,
+        }
+    assuntos = [_ASSUNTO_DO_FLUXO.get(c["id"]) for c in candidatos]
+    if not primeira or tentativa or len(assuntos) not in (2, 3) or None in assuntos:
+        return resultado
+    lido = await _ler_a_emocao(state)
+    leitura = lido.leitura if lido else _SEM_EMOCAO
+    pergunta = conducao.segunda_pergunta([a for a in assuntos if a is not None])
+    mensagem = (
+        conducao.abertura(leitura.emocao, leitura.humor, True)
+        if leitura.risco
+        else conducao.com_acolhimento(leitura.emocao, leitura.humor, pergunta, ultimas)
+    )
+    return {
+        **resultado,
+        **_com_tokens_da_leitura(resultado, lido),
+        "perguntaPronta": MOTIVO_CONDUCAO,
+        "perguntaProntaTexto": mensagem.texto,
+        "conducaoOpcoes": None,
+        "conducaoTentativa": 1,
+        "conducaoUltimas": conducao.guardar_ultimas(ultimas, mensagem),
+        "relatoVago": state.get("relatoVago") or MOTIVO_CONDUCAO,
+    }
+
+
+async def _ler_a_emocao(state: OrquestradorState) -> LeituraNaHora | None:
+    texto = texto_para_classificacao(state)
+    return await ler_na_hora(texto) if isinstance(texto, str) and texto.strip() else None
+
+
+def _escolheu(resposta: str, opcao: str, numero: str) -> bool:
+    return expressao_normalizada(resposta) in {expressao_normalizada(opcao), numero}
+
+
+def _resposta_da_conducao(
+    state: OrquestradorState, motivo: str, resposta: str, por_id: Mapping[str, CandidatoOrquestrador]
+) -> dict[str, Any] | None:
+    """Os botões do medo e o número do menu, sem IA. Fora disso, None: a IA classifica a resposta."""
+    if motivo == MOTIVO_CONDUCAO_MEDO:
+        for opcao, numero in ((conducao.OPCAO_CONTINUAR, "1"), (conducao.OPCAO_DEPOIS, "2")):
+            if _escolheu(resposta, opcao, numero):
+                texto = conducao.depois_do_medo(opcao).texto
+                return {"perguntaPronta": MOTIVO_CONDUCAO, "perguntaProntaTexto": texto, "conducaoOpcoes": None, **_SEM_TOKENS}
+        return None
+    if motivo == MOTIVO_CONDUCAO_MENU and (achado := _RESPOSTA_DO_MENU.fullmatch(expressao_normalizada(resposta) or "")):
+        escolhido = _FLUXO_DO_MENU.get(achado.group(1))
+        if escolhido is None:  # 4. Outro assunto
+            return {"candidatosRestantes": [], "perguntaPronta": None, "atalho": "conducao_menu_outro", **_SEM_TOKENS}
+        if escolhido in por_id:
+            return _direto(por_id[escolhido], "conducao_menu")
+    return None
 
 
 _SEM_TOKENS: dict[str, Any] = {"tokensGastosRodada": None, "tokensGastosConversa": {"input": 0, "output": 0, "total": 0}}
@@ -196,6 +340,8 @@ def _depois_da_pergunta_pronta(state: OrquestradorState, catalogo: list[Candidat
     if atalho is not None and atalho[0] in por_id:
         return _direto(por_id[atalho[0]], atalho[1])
     motivo = state.get("perguntaPronta")
+    if motivo in _MOTIVOS_DA_CONDUCAO:
+        return _resposta_da_conducao(state, motivo, resposta, por_id)
     destino = destino_da_resposta(motivo, resposta)
     if destino is not None and destino in por_id:
         return _direto(por_id[destino], f"resposta_{motivo}")
@@ -361,8 +507,18 @@ async def preparar_pergunta_desambiguacao(state: OrquestradorState) -> dict[str,
 async def pedir_desambiguacao(state: OrquestradorState) -> dict[str, Any]:
     # Tipo "texto" (não "opcoes") de propósito, decisão de 2026-09-11: os nomes
     # internos dos candidatos como menu soavam técnicos. Sem a chave `opcoes`.
-    resposta = interrupt({"pergunta": _js.coalesce(state.get("perguntaAtualTexto"), TEXTO_PEDIR_DESAMBIGUACAO_PADRAO), "tipo": "texto"})
+    pergunta = _js.coalesce(state.get("perguntaAtualTexto"), TEXTO_PEDIR_DESAMBIGUACAO_PADRAO)
+    # #299: a pergunta de segurança do medo tem dois botões; o tipo `opcoes` já existe no contrato (lista de assuntos, #450).
+    botoes = state.get("conducaoOpcoes")
+    if botoes:
+        resposta = interrupt({"pergunta": pergunta, "tipo": "opcoes", "opcoes": list(botoes)})
+    else:
+        resposta = interrupt({"pergunta": pergunta, "tipo": "texto"})
     nova_rodada = cast(int, _js.coalesce(state.get("rodada"), 0)) + 1
+    # O botão escolhido não é relato: não entra na `mensagem` que vai para a classificação.
+    if botoes and isinstance(resposta, str) and expressao_normalizada(resposta) in {expressao_normalizada(b) for b in botoes} | {"1", "2"}:
+        pronta_botao = {"respostaDaPerguntaPronta": resposta} if state.get("perguntaPronta") else {}
+        return {"rodada": nova_rodada, "conducaoOpcoes": None, **pronta_botao}
     # candidatosRestantes NÃO é tocado: a próxima rodada reaproveita o mesmo
     # subconjunto. `mensagem` continua acumulando SEMPRE (issue #47). Este código
     # roda depois do interrupt resolver: só o que vem ANTES dele reexecuta.
@@ -377,8 +533,9 @@ async def pedir_desambiguacao(state: OrquestradorState) -> dict[str, Any]:
         mensagem = f"{_js.texto_template(anterior)}\n{_js.texto_template(resposta)}"
     # #633: depois da pergunta pronta, a resposta é lida antes da IA (atalho, resposta conhecida, vaga de novo).
     pronta = {"respostaDaPerguntaPronta": resposta} if state.get("perguntaPronta") else {}
+    limpar_botoes = {"conducaoOpcoes": None} if botoes else {}
     if nova_rodada < LIMITE_RODADAS_SUMARIZACAO:
-        return {"mensagem": mensagem, "rodada": nova_rodada, **pronta}
+        return {"mensagem": mensagem, "rodada": nova_rodada, **pronta, **limpar_botoes}
     # A partir do limite: sumariza o que veio ANTES desta resposta; a resposta
     # atual fica fora do resumo, guardada verbatim em ultimaResposta.
     resultado = await sumarizar_relato(texto_para_classificacao(state))
@@ -390,6 +547,7 @@ async def pedir_desambiguacao(state: OrquestradorState) -> dict[str, Any]:
         "tokensGastosRodada": somar_tokens_rodada(state.get("tokensGastosRodada"), resultado.get("tokensTotal")),
         "tokensGastosConversa": _delta_tokens(resultado),
         **pronta,
+        **limpar_botoes,
     }
 
 

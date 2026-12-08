@@ -173,25 +173,57 @@ async def classificar_mensagem(texto: str) -> Rotulo | None:
         return _rotulo_de_mentira()
     modelo = os.environ.get("TOM_MODEL_ID", MODELO_PADRAO)
     inicio = time.monotonic()
+    lido = await _ler(texto, modelo, PRAZO_DA_CLASSIFICACAO_S)
+    if lido is None:
+        return None
+    leitura, uso = lido
+    return Rotulo(
+        emocao=leitura.emocao,
+        tom=leitura.humor,
+        risco=leitura.risco,
+        violencia=None,
+        modelo=modelo,
+        versao_prompt=VERSAO_PROMPT,
+        tokens_entrada=uso.get("inputTokens"),
+        tokens_saida=uso.get("outputTokens"),
+        latencia_ms=round((time.monotonic() - inicio) * 1000),
+    )
+
+
+async def _ler(texto: str, modelo: str, prazo_s: float) -> tuple[Leitura, dict[str, Any]] | None:
+    """A leitura e o uso de tokens, ou `None` (falha, prazo ou saída fora do formato). Nunca levanta; o log leva só o tipo."""
     try:
-        resposta = await asyncio.wait_for(asyncio.to_thread(_chamar, anonimizar(texto), modelo), PRAZO_DA_CLASSIFICACAO_S)
+        resposta = await asyncio.wait_for(asyncio.to_thread(_chamar, anonimizar(texto), modelo), prazo_s)
         saida = "".join(bloco.get("text", "") for bloco in resposta["output"]["message"]["content"])
         lido = interpretar(saida)
         if lido is None:
             logger.warn("[sentimento] saída fora do formato, descartada", evento="sentimento_saida_invalida")
             return None
-        uso = resposta.get("usage", {})
-        return Rotulo(
-            emocao=lido.emocao,
-            tom=lido.humor,
-            risco=lido.risco,
-            violencia=None,
-            modelo=modelo,
-            versao_prompt=VERSAO_PROMPT,
-            tokens_entrada=uso.get("inputTokens"),
-            tokens_saida=uso.get("outputTokens"),
-            latencia_ms=round((time.monotonic() - inicio) * 1000),
-        )
+        return lido, resposta.get("usage", {})
     except Exception as erro:
         logger.warn("[sentimento] não classificou", tipoErro=type(erro).__name__, evento="sentimento_nao_classificou")
         return None
+
+
+# A leitura antes da resposta (condução do relato vago, #299): o prazo é curto porque a pessoa está esperando, e a classificação
+# do assunto já gastou parte dos 30 s do CloudFront. Medido em 08/12: cerca de 1,2 s.
+PRAZO_DA_LEITURA_NA_HORA_S = 6.0
+
+
+class LeituraNaHora(NamedTuple):
+    leitura: Leitura
+    tokens_entrada: int
+    tokens_saida: int
+
+
+async def ler_na_hora(texto: str) -> LeituraNaHora | None:
+    """Emoção, humor e risco da mensagem antes da resposta (#299). `None` em falha ou prazo: quem chama segue sem acolhimento.
+    Em `APP_ENV=test`, a leitura de `MOCK_SENTIMENTO`, sem chamar o Bedrock."""
+    if os.environ.get("APP_ENV") == "test":
+        rotulo = _rotulo_de_mentira()
+        return LeituraNaHora(Leitura(cast(Emocao, rotulo.emocao), rotulo.tom or 3, bool(rotulo.risco)), 0, 0)
+    lido = await _ler(texto, os.environ.get("TOM_MODEL_ID", MODELO_PADRAO), PRAZO_DA_LEITURA_NA_HORA_S)
+    if lido is None:
+        return None
+    leitura, uso = lido
+    return LeituraNaHora(leitura, int(uso.get("inputTokens") or 0), int(uso.get("outputTokens") or 0))
