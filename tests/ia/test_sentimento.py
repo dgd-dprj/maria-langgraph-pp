@@ -32,6 +32,9 @@ def test_anonimizar_deixa_numeros_curtos_e_o_resto_do_texto() -> None:
         (" alívio 4 0\n", Leitura("alivio", 4, False)),
         ("<think>talvez medo 1 1</think>neutra 3 0", Leitura("neutra", 3, False)),
         ("raiva 2 0. Correção: raiva 1 0", Leitura("raiva", 1, False)),
+        ("preocupação 2 0", Leitura("angustia", 2, False)),
+        ("Frustração 2 0", Leitura("raiva", 2, False)),
+        ("neutro 3 0", Leitura("neutra", 3, False)),
     ],
 )
 def test_interpretar_le_emocao_humor_e_risco(saida: str, esperado: Leitura) -> None:

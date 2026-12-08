@@ -61,7 +61,30 @@ PROMPT = (
     "Responda só os três itens. /no_think"
 )
 
-_RESPOSTA = re.compile(r"\b(" + "|".join(EMOCOES_V4) + r")\b\W{0,3}([1-5])\W{0,3}([01])\b")
+# Palavras que o modelo às vezes usa no lugar das nove (medição de 08/12: "preocupação 2 0" para a falta de remédio). Cada
+# uma vira a emoção mais próxima do desenho; palavra fora daqui e das nove continua fora do formato.
+SINONIMOS: dict[str, Emocao] = {
+    "preocupacao": "angustia",
+    "preocupada": "angustia",
+    "preocupado": "angustia",
+    "ansiedade": "angustia",
+    "desespero": "angustia",
+    "aflicao": "angustia",
+    "nervosismo": "angustia",
+    "panico": "angustia",
+    "frustracao": "raiva",
+    "revolta": "raiva",
+    "irritacao": "raiva",
+    "indignacao": "raiva",
+    "duvida": "confusao",
+    "luto": "tristeza",
+    "desanimo": "tristeza",
+    "gratidao": "alegria",
+    "felicidade": "alegria",
+    "tranquilidade": "alivio",
+    "neutro": "neutra",
+}
+_RESPOSTA = re.compile(r"\b(" + "|".join((*EMOCOES_V4, *SINONIMOS)) + r")\b\W{0,3}([1-5])\W{0,3}([01])\b")
 _PENSAMENTO = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -95,7 +118,7 @@ def interpretar(saida: str) -> Leitura | None:
     if not achado:
         return None
     emocao, humor, risco = achado[-1]
-    return Leitura(cast(Emocao, emocao), int(humor), risco == "1")
+    return Leitura(SINONIMOS.get(emocao, cast(Emocao, emocao)), int(humor), risco == "1")
 
 
 def classificacao_ligada() -> bool:
