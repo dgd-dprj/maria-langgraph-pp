@@ -113,3 +113,15 @@ def test_versao_nova_tem_trava_por_processo_e_nao_avisa_fora_da_producao(
     av._versoes_avisadas = 0
     monkeypatch.setenv("MARIA_AMBIENTE", "release")
     assert av.avisar_versao_de_fluxo({"fluxo": "f"}) is False
+
+
+def test_aviso_leva_o_correlation_id_da_requisicao(producao: list[dict[str, Any]]) -> None:
+    from maria.shared import correlacao
+
+    token = correlacao.definir("abc-123")
+    try:
+        assert av.avisar_handoff_inesperado("fluxo-x", "inesperado")
+    finally:
+        correlacao.restaurar(token)
+    assert producao[0]["dados"] == {"Motivo": "inesperado", "Fluxo": "fluxo-x", "Correlation ID": "abc-123"}
+    assert CHAT_ID_FICTICIO not in json.dumps(producao)

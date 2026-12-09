@@ -26,6 +26,8 @@ from typing import Any, ClassVar
 
 import structlog
 
+from maria.shared.correlacao import atual as correlation_id_atual
+
 # Níveis do pino. `warn` e `warning` dão o mesmo número.
 NIVEIS_PINO: dict[str, int] = {
     "trace": 10,
@@ -68,6 +70,9 @@ def _envelope_pino(_logger: Any, metodo: str, evento: MutableMapping[str, Any]) 
         "pid": _PID,
         "hostname": _HOSTNAME,
     }
+    correlation_id = correlation_id_atual()
+    if correlation_id is not None:
+        linha["correlationId"] = correlation_id
     for chave, valor in evento.items():
         if valor is None:
             continue
