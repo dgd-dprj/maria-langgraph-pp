@@ -68,6 +68,29 @@ async def test_ligada_pergunta_depois_mostra_o_menu_e_o_numero_escolhe(
     assert (corpo["status"], corpo.get("tipoCaso")) == ("redirecionado", "outros")
 
 
+async def test_ligada_a_ia_devolver_so_outros_tambem_conduz(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QA de 09/12: o mesmo relato vago às vezes vinha da IA como "outros" da Tykhe, e a condução era pulada."""
+    monkeypatch.setenv("CONDUCAO_RELATO_VAGO", "true")
+    monkeypatch.setenv("MOCK_CLASSIFICACAO_FLOWIDS", "tykhe:outros")
+    chat = _chat()
+    corpo = await _falar(cliente, auth, chat, mensagem=RELATO_VAGO)
+    assert (corpo["status"], corpo["resposta"]) == ("em_andamento", conducao.abertura("neutra", 3, False).texto)
+    corpo = await _falar(cliente, auth, chat, resposta="ah sei la, uma coisa")
+    assert corpo["resposta"] == conducao.menu().texto
+    corpo = await _falar(cliente, auth, chat, resposta="4")
+    assert (corpo["status"], corpo.get("tipoCaso")) == ("redirecionado", "outros")
+
+
+async def test_desligada_a_ia_devolver_outros_redireciona_como_antes(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MOCK_CLASSIFICACAO_FLOWIDS", "tykhe:outros")
+    corpo = await _falar(cliente, auth, _chat(), mensagem=RELATO_VAGO)
+    assert (corpo["status"], corpo.get("tipoCaso")) == ("redirecionado", "outros")
+
+
 async def test_menu_com_o_numero_do_assunto_abre_o_fluxo(
     cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch, sem_assunto: None
 ) -> None:
