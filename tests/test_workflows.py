@@ -525,6 +525,7 @@ def test_drift_cobre_o_sp_roda_por_agenda_e_avisa_so_o_sp_sem_mudar_o_resultado(
     gatilhos = _gatilhos(workflow)
     assert gatilhos["schedule"] == [{"cron": "0 11 * * *"}]
     assert "infra/terraform-sp/**" in gatilhos["push"]["paths"]
+    assert gatilhos["push"]["branches"] == ["staging", "main"]  # #687: não roda mais na develop
     matriz = workflow["jobs"]["plan"]["strategy"]["matrix"]["include"]
     # #685: o plan da Virgínia saiu (produção legada derrubada na #681); só São Paulo.
     assert {m["diretorio"]: m["avisa"] for m in matriz} == {"infra/terraform-sp": True}
@@ -536,3 +537,19 @@ def test_drift_cobre_o_sp_roda_por_agenda_e_avisa_so_o_sp_sem_mudar_o_resultado(
     aviso = next(p for p in passos if "Avisar o drift" in p.get("name", ""))
     assert aviso["continue-on-error"] is True and aviso["if"].startswith("always()") and "matrix.avisa" in aviso["if"]
     assert "terraform apply" not in (WORKFLOWS / "terraform-drift.yml").read_text(encoding="utf-8")
+
+
+def test_apply_na_staging_tem_aprovacao_trava_e_role_propria() -> None:
+    # #687: só staging, plano com trava antes da aprovação, apply no environment `infra-staging`, um por vez.
+    workflow = _carregar("terraform-apply-staging.yml")
+    gatilhos = _gatilhos(workflow)
+    assert gatilhos["push"]["branches"] == ["staging"]
+    assert workflow["concurrency"] == {"group": "terraform-apply-sp", "cancel-in-progress": False}
+    jobs = workflow["jobs"]
+    assert "environment" not in jobs["plano"] and jobs["apply"]["environment"] == "infra-staging"
+    assert jobs["apply"]["needs"] == "plano"
+    texto = (WORKFLOWS / "terraform-apply-staging.yml").read_text(encoding="utf-8")
+    assert "vars.AWS_APPLY_ROLE_ARN" in texto and "guardar_apply_terraform.py" in texto
+    assert "upload-artifact" not in texto  # o plano pode ter valor sensível e o repositório é público
+    plano_run = next(p for p in jobs["plano"]["steps"] if p.get("id") == "plan")["run"]
+    assert "apply" not in plano_run and "-lock=false" in plano_run

@@ -1,0 +1,108 @@
+name: Terraform SP — apply na staging
+
+# Issue #687 (desdobra a #396). Ao entrar em staging uma mudança de `infra/terraform-sp/**`: (1) `plano` gera o plano e roda a trava
+# (`scripts/guardar_apply_terraform.py`), que falha ANTES da aprovação se houver `delete`, recurso de produção ou recurso compartilhado
+# (lista em `infra/terraform-sp/apply-protegidos.txt`); (2) `apply` só roda depois da aprovação no environment `infra-staging`, refaz o
+# plano, confere que o resumo é o mesmo que foi aprovado, roda a trava de novo e aplica o MESMO plano. O arquivo do plano não vira
+# artefato (repositório público, o plano pode ter valor sensível). Produção continua manual, com `-target` e OK escrito do Ícaro.
+on:
+  push:
+    branches: [staging]
+    paths:
+      - "infra/terraform-sp/**"
+      - "scripts/guardar_apply_terraform.py"
+      - ".github/workflows/terraform-apply-staging.yml"
+  workflow_dispatch: {}
+
+permissions:
+  id-token: write # OIDC (aws-actions/configure-aws-credentials)
+  contents: read
+
+# Um apply por vez e nunca cancela o que está em andamento (cancelar no meio deixa o lock do state preso).
+concurrency:
+  group: terraform-apply-sp
+  cancel-in-progress: false
+
+env:
+  DIRETORIO: infra/terraform-sp
+  PROTEGIDOS: infra/terraform-sp/apply-protegidos.txt
+
+jobs:
+  plano:
+    runs-on: ubuntu-latest
+    outputs:
+      mudancas: ${{ steps.plan.outputs.codigo == '2' }}
+      resumo_sha: ${{ steps.trava.outputs.resumo_sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_wrapper: false
+
+      # Só leitura (mesma role do drift); o plano não escreve nada no state.
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: sa-east-1
+
+      - run: terraform init -input=false
+        working-directory: ${{ env.DIRETORIO }}
+
+      - name: terraform plan
+        id: plan
+        working-directory: ${{ env.DIRETORIO }}
+        run: |
+          set +e
+          terraform plan -detailed-exitcode -lock=false -input=false -out="$RUNNER_TEMP/plano.tfplan"
+          CODIGO=$?
+          echo "codigo=$CODIGO" >> "$GITHUB_OUTPUT"
+          if [ "$CODIGO" = "2" ]; then
+            terraform show -json "$RUNNER_TEMP/plano.tfplan" > "$RUNNER_TEMP/plano.json"
+          fi
+          [ "$CODIGO" = "1" ] && exit 1
+          exit 0
+
+      - name: Trava (bloqueia produção, compartilhados e delete)
+        id: trava
+        if: steps.plan.outputs.codigo == '2'
+        run: |
+          python3 scripts/guardar_apply_terraform.py "$RUNNER_TEMP/plano.json" --protegidos "$PROTEGIDOS" | tee "$RUNNER_TEMP/trava.txt"
+          echo "resumo_sha=$(sed -n 's/^sha256=//p' "$RUNNER_TEMP/trava.txt")" >> "$GITHUB_OUTPUT"
+          { echo '### Plano para aprovação (só endereços e ações, sem valores)'; echo '```'; sed '/^sha256=/d' "$RUNNER_TEMP/trava.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    needs: plano
+    if: needs.plano.outputs.mudancas == 'true'
+    runs-on: ubuntu-latest
+    # Revisor obrigatório (Ícaro) configurado em Settings → Environments. Sem aprovação, nada é aplicado.
+    environment: infra-staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_wrapper: false
+
+      # Role própria do apply (`maria-tf-apply-sp`): o trust só aceita o environment `infra-staging`.
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: sa-east-1
+
+      - run: terraform init -input=false
+        working-directory: ${{ env.DIRETORIO }}
+
+      - name: Refazer o plano e conferir o que foi aprovado
+        working-directory: ${{ env.DIRETORIO }}
+        env:
+          RESUMO_APROVADO: ${{ needs.plano.outputs.resumo_sha }}
+        run: |
+          terraform plan -input=false -out="$RUNNER_TEMP/plano.tfplan"
+          terraform show -json "$RUNNER_TEMP/plano.tfplan" > "$RUNNER_TEMP/plano.json"
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/guardar_apply_terraform.py "$RUNNER_TEMP/plano.json" --protegidos "$PROTEGIDOS" --esperado "$RESUMO_APROVADO"
+
+      - name: terraform apply (o mesmo plano conferido)
+        working-directory: ${{ env.DIRETORIO }}
+        run: terraform apply -input=false "$RUNNER_TEMP/plano.tfplan"

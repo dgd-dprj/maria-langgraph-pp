@@ -73,6 +73,8 @@ resource "aws_ecs_task_definition" "api" {
       { name = "GRAVAR_CONVERSA", value = "true" },
       # #678: o número do tom (1 a 5) de cada mensagem do assistido, em segundo plano (Bedrock sa-east-1). Só no release.
       { name = "CLASSIFICAR_TOM", value = "true" },
+      # #299: a condução do relato vago com as frases revisadas (orquestrador/conducao.py). Só no release, até o teste da equipe.
+      { name = "CONDUCAO_RELATO_VAGO", value = "true" },
       # #653: o histórico da conversa (texto decifrado) pela API, só no release, para o Visor. Produção sem a variável.
       { name = "LER_HISTORICO", value = "true" },
     ]
