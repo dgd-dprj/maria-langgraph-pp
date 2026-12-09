@@ -125,6 +125,22 @@ async def test_rotulo_so_com_a_flag_do_tom(cliente: httpx.AsyncClient, auth: dic
     )
 
 
+@pytest.mark.parametrize("ambiente", ["release", "producao"])
+async def test_no_release_e_na_producao_o_tom_nao_e_classificado(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch, ambiente: str
+) -> None:
+    """#699: a análise de sentimento fica só na develop; a conversa continua gravada, sem rótulo."""
+    monkeypatch.setenv("MARIA_AMBIENTE", ambiente)
+    monkeypatch.setenv("GRAVAR_CONVERSA", "true")
+    monkeypatch.setenv("CLASSIFICAR_TOM", "true")
+    monkeypatch.setenv("MOCK_SENTIMENTO", "medo 1 0")
+    chat_id = await _criar(cliente, auth)
+    await cliente.post(f"{BASE}/respostas", json={"chatId": chat_id, "resposta": "true"}, headers=auth)
+    await aguardar_gravacoes()
+    assert [m.autor for m in _store().mensagens if m.chat_id == chat_id] == ["maria", "assistido", "maria"]
+    assert len(_store().rotulos) == 0
+
+
 async def test_orquestrador_grava_no_primeiro_contato(
     cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
