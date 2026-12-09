@@ -132,6 +132,9 @@ def _rotas_pp(apenado: object = APENADO, pessoa: object = PESSOA) -> dict[tuple[
 # Extraída de develop @ 0aecd98 (addEdge e addConditionalEdges dos graph.ts).
 
 ARESTAS_VD = {
+    # #706: processo localizado pula o RO.
+    ("consultarProcesso", "processoLocalizado"),
+    ("processoLocalizado", "identificarAssistido"),
     ("__start__", "prepararPerguntaEhVitima"),
     ("assistidoNaoConfirmado", "__end__"),
     ("cadastroPessoa", "assistidoNaoConfirmado"),
@@ -654,7 +657,7 @@ async def test_6_um_no_retry_do_rg_vira_rg_digitado() -> None:
 
 async def test_6_processo_pontuado_de_20_digitos_e_digitado_direto_e_gravado_cru() -> None:
     f, perguntas, _ = await _conversa(obter_vd(), {}, ["Sim", "0000088.95/2026 8 19 0010"])
-    assert perguntas[-1]["pergunta"] == "Você já registrou o Boletim de Ocorrência (RO) na delegacia?"
+    assert perguntas[-1]["pergunta"] == "Qual o seu CPF? Informe apenas os números."  # #706: processo localizado pula o RO
     assert (await f.estado())["numeroProcesso"] == "0000088.95/2026 8 19 0010"
 
 
