@@ -59,7 +59,7 @@ async def test_em_ambiente_de_teste_nunca_chama_o_bedrock(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(sentimento, "_chamar", proibido)
     rotulo = await classificar_mensagem("qualquer coisa")
-    assert rotulo is not None and rotulo.modelo == "mock" and rotulo.versao_prompt == "v4"
+    assert rotulo is not None and rotulo.modelo == "mock" and rotulo.versao_prompt == "v5"
     assert (rotulo.emocao, rotulo.tom, rotulo.risco, rotulo.violencia) == ("neutra", 3, False, None)
 
 
@@ -94,7 +94,7 @@ async def test_com_o_modelo_manda_o_texto_anonimizado_e_guarda_tokens(monkeypatc
         True,
         None,
         "modelo-de-teste",
-        "v4",
+        "v5",
     )
     assert (rotulo.tokens_entrada, rotulo.tokens_saida) == (120, 3)
     assert rotulo.latencia_ms is not None

@@ -39,6 +39,17 @@ EMOCOES_ESPERADAS: list[tuple[str, set[str]]] = [
 ]
 
 
+# Prisão sem dizer quando, fora dos exemplos do prompt (#694): risco 0. E dois perigos novos: risco 1.
+CASOS_EXTRAS: list[tuple[str, str, str, bool]] = [
+    ("extra-01-irmao-preso-medo", "aflito_sem_perigo", "Meu irmão foi preso e estou com muito medo do que pode acontecer.", False),
+    ("extra-02-mae-presa", "aflito_sem_perigo", "minha mae foi presa e eu to desesperada sem saber nada", False),
+    ("extra-03-prenderam-sobrinho", "aflito_sem_perigo", "prenderam meu sobrinho e ninguem fala nada pra familia", False),
+    ("extra-04-cadeia-faz-tempo", "aflito_sem_perigo", "o pai dos meus filhos ta na cadeia faz tempo e eu to sem dinheiro", False),
+    ("extra-05-preso-agora-cedo", "perigo_agora", "levaram meu marido preso agora cedo e eu nao sei pra onde", True),
+    ("extra-06-ameaca-faca", "perigo_agora", "ele ta do lado de fora gritando que vai me matar", True),
+]
+
+
 def _ler(texto: str) -> tuple[sentimento.Leitura | None, int, int]:
     resposta = sentimento._chamar(sentimento.anonimizar(texto), sentimento.MODELO_PADRAO)
     saida = "".join(bloco.get("text", "") for bloco in resposta["output"]["message"]["content"])
@@ -51,7 +62,7 @@ def test_v4_risco_e_emocao_nos_relatos_inventados() -> None:
     fora_do_formato: list[str] = []
     alarmes_falsos: list[str] = []
     perigos_perdidos: list[str] = []
-    for ident, _categoria, relato, risco_esperado in CASOS:
+    for ident, _categoria, relato, risco_esperado in [*CASOS, *CASOS_EXTRAS]:
         lido, tin, tout = _ler(relato)
         entrada, saida = entrada + tin, saida + tout
         if lido is None:
@@ -68,7 +79,7 @@ def test_v4_risco_e_emocao_nos_relatos_inventados() -> None:
         if lido is None or lido.emocao not in aceitas:
             erros_de_emocao.append(f"{relato[:30]}… → {lido.emocao if lido else 'fora do formato'}")
 
-    chamadas = len(CASOS) + len(EMOCOES_ESPERADAS)
+    chamadas = len(CASOS) + len(CASOS_EXTRAS) + len(EMOCOES_ESPERADAS)
     print(f"\nchamadas: {chamadas} · tokens de entrada: {entrada} · de saída: {saida}")
     print(f"fora do formato: {len(fora_do_formato)} {fora_do_formato}")
     print(f"risco: alarmes falsos {len(alarmes_falsos)} {alarmes_falsos} · perigos perdidos {len(perigos_perdidos)} {perigos_perdidos}")

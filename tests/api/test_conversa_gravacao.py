@@ -121,7 +121,7 @@ async def test_rotulo_so_com_a_flag_do_tom(cliente: httpx.AsyncClient, auth: dic
         None,
         1,
         False,
-        "v4",
+        "v5",
     )
 
 
