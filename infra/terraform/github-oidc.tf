@@ -79,16 +79,6 @@ data "aws_iam_policy_document" "github_actions_deploy" {
     ]
     resources = [aws_ecr_repository.api.arn]
   }
-  statement {
-    sid = "EcsDeploy"
-    actions = [
-      "ecs:UpdateService",
-      "ecs:DescribeServices",
-    ]
-    resources = [
-      aws_ecs_service.api.id,
-    ]
-  }
 }
 
 resource "aws_iam_role_policy" "github_actions_deploy" {

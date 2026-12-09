@@ -24,6 +24,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from maria.shared.correlacao import atual as correlation_id_atual
 from maria.shared.logger import logger
 
 ORIGEM = "maria-api"
@@ -102,6 +103,9 @@ def avisar_problema(tipo: str, titulo: str, texto: str, dados: dict[str, str] | 
         _suprimidos[tipo] = _suprimidos.get(tipo, 0) + 1
         return False
     campos = dict(dados or {})
+    correlation_id = correlation_id_atual()
+    if correlation_id is not None:
+        campos["Correlation ID"] = correlation_id  # #704: leva direto aos logs da chamada (sem chatId)
     if _suprimidos.get(tipo):
         campos["Ocorrências desde o último aviso"] = str(_suprimidos[tipo])
     _ultimo_aviso[tipo] = momento

@@ -76,6 +76,20 @@ Outros motivos de handoff, fora dessa função:
 - `assistido_nao_confirmado` (issue #189, só no caminho `viaOrquestrador`) — achou o assistido por CPF **ou** cadastrou com sucesso, mas ele negou que os dados são dele. Diferente de `falha_cadastro` (que é sobre o `POST /integra/pessoa` em si falhar) e de `nome_nao_confirmado` (que é sobre o PRESO, via RG).
 - `falha_infra_verde` (issue #172) — RG do preso **ou** CPF do assistido esgotou o retry automático de infra (401/403/5xx, `docs/integracao-verde.md`) — diferente de `rg_nao_encontrado`/"CPF não encontrado" (que são dado genuinamente não encontrado/digitado errado): nunca entra no retry de negócio "quer tentar de novo?" nem tenta `cadastroPessoa` (arriscaria duplicar cadastro de quem já tem registro).
 
+## Medição do PJe e do DCP (#683, só log)
+
+Desde 26/11, cerca de 1 em cada 3 atendimentos termina em `origem_outro_sistema` (56% PJe, 44% DCP). Antes de decidir se a Maria passa a tratar esses processos, o `atendimento_finalizado` traz, sem dado pessoal e sem mudar o desfecho:
+
+- com o processo localizado, em qualquer desfecho (o SEEU serve de comparação): `instanciaProcesso` (1 ou 2), `tipoOrgaoJulgador` (só a categoria: `execucao_penal`, `violencia_domestica`, `infancia_juventude`, `segundo_grau`, `juizado`, `criminal` ou `outro`; nunca o nome do órgão) e `temMovimentos`;
+- em `origem_outro_sistema`: `passariaSituacaoRegime` (as regras do item 4 aplicadas aos dados da conversa) e, quando não passaria, `criterioNaoAtendido` e `criterioSemDado`.
+
+A conferência do processo com o RG (item 3) não entra na medição, porque exigiria uma consulta a mais ao Verde. Leitura no Logs Insights:
+
+```
+filter evento = "atendimento_finalizado" and processoLocalizado = 1
+| stats count(*) as n, sum(passariaSituacaoRegime) as passaria by origemProcesso, tipoOrgaoJulgador, instanciaProcesso
+```
+
 ## Tolerâncias (achadas ao vivo, ver comentários no código)
 
 - **Sim/não tolerante** — aceita `"true"`/`"sim"`/`"s"`/`"yes"` (com/sem acento) como "sim", não só o literal `"true"` que o contrato prevê. A Tykhe às vezes repassa o texto que o usuário digitou/clicou, não o valor normalizado (issue achada 2026-08-31).

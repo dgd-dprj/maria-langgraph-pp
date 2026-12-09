@@ -42,3 +42,21 @@ resource "aws_secretsmanager_secret_version" "email_nudecon" {
     ignore_changes = [secret_string]
   }
 }
+
+# #649: chave que cifra o texto das mensagens gravadas (Fernet). Segredo próprio, para o `put-secret-value` não precisar
+# reescrever o JSON do segredo `app`. O valor real entra fora do Terraform: ver docs/gravacao-da-conversa.md.
+resource "aws_secretsmanager_secret" "mensagens" {
+  name        = "${var.project}-${var.environment}/mensagens"
+  description = "Chave de cifra do texto das mensagens da conversa (#649), release em Sao Paulo (valor preenchido fora do Terraform)."
+}
+
+resource "aws_secretsmanager_secret_version" "mensagens" {
+  secret_id = aws_secretsmanager_secret.mensagens.id
+  secret_string = jsonencode({
+    MENSAGENS_CHAVE_CIFRA = "PREENCHER"
+  })
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}

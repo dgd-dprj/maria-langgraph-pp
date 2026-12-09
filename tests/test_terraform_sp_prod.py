@@ -28,6 +28,23 @@ def test_a_producao_em_sp_roda_com_maria_ambiente_producao_fixo() -> None:
     assert valores == ['"producao"']
 
 
+def test_a_producao_nao_grava_nem_le_a_conversa_antes_do_ripd() -> None:
+    """#649 (LGPD): gravar texto de conversa na produção só depois do RIPD e da base legal aprovados pelo encarregado
+    da DPRJ. Sem estas variáveis, o código deixa a gravação, o histórico e o classificador desligados (padrão), e a
+    produção pode receber o código da `staging` sem gravar nada. Quem tirar esta trava precisa citar a aprovação."""
+    proibidas = ("GRAVAR_CONVERSA", "LER_HISTORICO", "CLASSIFICAR_TOM", "MENSAGENS_CHAVE_CIFRA", "aws_secretsmanager_secret.mensagens")
+    for arquivo in (SP / "prod.tf", VIRGINIA / "ecs.tf"):
+        texto = _texto(arquivo)
+        assert [p for p in proibidas if p in texto] == [], f"{arquivo} liga a gravação da conversa (#649)"
+
+
+def test_a_producao_nao_liga_a_conducao_do_relato_vago() -> None:
+    """#299: a condução muda o que a Maria diz. Só no release, até o teste da equipe e o horário combinado; quem ligar na
+    produção tira esta trava e cita a decisão registrada."""
+    for arquivo in (SP / "prod.tf", VIRGINIA / "ecs.tf"):
+        assert "CONDUCAO_RELATO_VAGO" not in _texto(arquivo), f"{arquivo} liga a condução do relato vago (#299)"
+
+
 def test_o_service_de_producao_nasce_sem_tasks_e_sem_trocar_o_trafego() -> None:
     prod = _texto(SP / "prod.tf")
     padrao = re.search(r'variable "prod_desired_count"\s*\{[^}]*default\s*=\s*(\d+)', prod)
@@ -49,14 +66,15 @@ def test_a_producao_nao_usa_segredos_nem_roles_do_release() -> None:
     assert [r for r in release if r in prod] == []
 
 
-def test_as_chaves_de_segredo_da_producao_sao_as_da_producao_da_virginia() -> None:
-    """Uma chave faltando no segredo derruba a task ao subir; ficar igual à Virgínia evita surpresa no corte."""
+def test_as_chaves_de_segredo_da_producao() -> None:
+    """Uma chave faltando no segredo derruba a task ao subir. #681: a Virgínia foi derrubada, então a lista é conferida aqui."""
     sp = _chaves_de_segredos(_texto(SP / "prod.tf"))
-    virginia = _chaves_de_segredos(_texto(VIRGINIA / "ecs.tf"))
-    # #411: a Virgínia (legado) deixou de receber as chaves da Lambda de e-mail; a produção em SP continua com elas.
-    # #581: SP tem ainda a do STATUS_API_KEY (segredo próprio, só em SP).
-    assert sp[:1] == virginia
-    assert sp[1:] == [["EMAIL_NUDECON_URL", "EMAIL_NUDECON_API_KEY"], ["STATUS_API_KEY"]]
+    # #411: a produção em SP tem as chaves da Lambda de e-mail; #581: e a do STATUS_API_KEY (segredo próprio, só em SP).
+    assert sp == [
+        ["VERDE_API_URL", "VERDE_JWT_TOKEN", "VERDE_CLIENT_ID", "DATABASE_URL", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "API_KEY"],
+        ["EMAIL_NUDECON_URL", "EMAIL_NUDECON_API_KEY"],
+        ["STATUS_API_KEY"],
+    ]
 
 
 def test_a_esteira_pode_redeployar_e_ler_o_segredo_da_producao_em_sp() -> None:

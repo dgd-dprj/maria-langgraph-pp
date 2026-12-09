@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from maria.shared.conversa_db import EMOCOES
+
 Schema = dict[str, Any]
 
 _PARAMETRO_CAMINHO = re.compile(r":(\w+)")
@@ -72,6 +74,83 @@ DESCRICOES_ROTA: dict[tuple[str, str], str] = {
         "classificação do zero. `resposta` vazia é 400. `status: redirecionado` traz `tipoCaso` e encerra a conversa aqui."
     ),
     ("GET", "/atendimentos/:chatId"): "Só lê o estado; não avança o fluxo. `chatId` com mais de 100 caracteres responde 414.",
+    ("GET", "/conversas/:chatId"): (
+        "Histórico gravado da conversa (#653), em ordem de `seq`, com o texto decifrado e o tom, a emoção e o risco de cada mensagem. "
+        "**Só existe com `LER_HISTORICO=true`**; sem ela a rota responde 404 e não aparece neste documento. Usa a mesma `API_KEY` "
+        "(Bearer). O texto é dado sensível: não ligar em produção antes das decisões de LGPD da #649. `texto` vem `null` com "
+        "`textoDisponivel: false` quando não há texto (sem chave de cifra na gravação, texto expirado ou chave que não decifra). "
+        "`autor` é `assistido`, `maria` ou `humano` (o `humano` ainda não é gravado). `rotulos` só vem preenchido com "
+        "`CLASSIFICAR_TOM=true` na gravação, e é uma lista porque a mesma mensagem pode ter um rótulo por versão do prompt. "
+        "404 se o chat não tem conversa gravada; 503, sem detalhe, se o banco falhar."
+    ),
+}
+
+_ERRO_SIMPLES: Schema = {"type": "object", "properties": {"erro": {"type": "string"}}}
+
+_ROTULO_DO_HISTORICO: Schema = {
+    "type": "object",
+    "properties": {
+        "tom": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "nullable": True,
+            "description": (
+                "Número do tom do assistido naquela mensagem: 1 muito negativo, 3 neutro, 5 muito positivo. "
+                "No prompt `v4` (#691) é o humor, na mesma escala (1 muito mal, 5 muito bem). "
+                "`null` quando a mensagem foi classificada sem número (versões antigas do prompt)."
+            ),
+        },
+        "emocao": {
+            "type": "string",
+            "nullable": True,
+            "enum": list(EMOCOES),
+            "description": (
+                "Emoção principal da mensagem (prompt `v4`, #691): `medo`, `culpa`, `tristeza`, `angustia`, `raiva`, `confusao`, "
+                "`neutra`, `alivio` ou `alegria`. Rótulos dos prompts `v1`/`v2` trazem a lista antiga (`normal`, `triste`, "
+                "`ansioso`, `irritado`, `vulneravel`); os do `v3`, `null`."
+            ),
+        },
+        "risco": {
+            "type": "boolean",
+            "nullable": True,
+            "description": (
+                "Perigo imediato pelo prompt `v4` (#691): ameaça ou agressão acontecendo agora, ou prisão nas últimas horas. "
+                "Desespero sem ameaça, prisão antiga e urgências sem violência dão `false`. `null` nos prompts que não o classificam."
+            ),
+        },
+    },
+}
+
+_MENSAGEM_DO_HISTORICO: Schema = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "integer", "description": "Id próprio da mensagem."},
+        "seq": {"type": "integer", "description": "Posição na conversa, a partir de 1, sem repetir."},
+        "turno": {
+            "type": "integer",
+            "description": "Rodada: a fala da pessoa e a resposta da Maria têm o mesmo turno. 0 antes da 1ª fala.",
+        },
+        "autor": {"type": "string", "enum": ["assistido", "maria", "humano"]},
+        "fluxoId": {"type": "string", "nullable": True, "description": "Fluxo ativo na hora; `null` no orquestrador."},
+        "criadoEm": {"type": "string", "format": "date-time"},
+        "texto": {"type": "string", "nullable": True, "description": "Texto decifrado. Dado sensível: nunca em log."},
+        "textoDisponivel": {"type": "boolean"},
+        "rotulos": {"type": "array", "items": _ROTULO_DO_HISTORICO},
+    },
+}
+
+# Respostas que só a documentação mostra. Não entram na serialização: o schema do pipeline trocaria `texto: null` por "".
+RESPOSTAS_SO_DOCUMENTACAO: dict[tuple[str, str], dict[int, Schema]] = {
+    ("GET", "/conversas/:chatId"): {
+        200: {
+            "type": "object",
+            "properties": {"chatId": {"type": "string"}, "mensagens": {"type": "array", "items": _MENSAGEM_DO_HISTORICO}},
+        },
+        400: _ERRO_SIMPLES,
+        404: _ERRO_SIMPLES,
+        503: _ERRO_SIMPLES,
+    },
 }
 
 

@@ -54,7 +54,7 @@ async def test_processo_digitado_direto_na_pergunta_inicial_pula_pedir_numero_is
     await f.iniciar()
     await f.responder("true")
     r = await f.responder("0000088-95.2026.8.19.0010")
-    assert re.search("Boletim de Ocorrência", texto(r)), "deveria pular pedirNumeroProcesso e ir direto pra consulta"
+    assert re.search("CPF", texto(r)), "deveria pular pedirNumeroProcesso e ir direto pra consulta, e pular o RO (#706)"
     assert r["dadosProcesso"]["encontrado"] is True, "deveria ter consultado com o número digitado"
 
 
@@ -73,7 +73,7 @@ async def test_tem_processo_pede_numero_consulta_verde_e_segue_pro_ro() -> None:
     r_numero = await f.responder("true")
     assert re.search("número do processo", texto(r_numero))
     r = await f.responder("0000088-95.2026.8.19.0010")
-    assert re.search("Boletim de Ocorrência", texto(r)), "consultarProcesso não deve travar o fluxo"
+    assert re.search("CPF", texto(r)), "processo localizado pula o RO (#706)"
     assert isinstance(r["dadosProcesso"]["encontrado"], bool)
 
 
@@ -85,7 +85,7 @@ async def test_processo_nao_encontrado_tenta_de_novo_e_acerta_issue_75() -> None
     assert re.search(r"Não encontrei esse número de processo \(tentativa 1 de 3\)", texto(t1))
     await f.responder("Sim")
     r = await f.responder("0000088-95.2026.8.19.0010")
-    assert re.search("Boletim de Ocorrência", texto(r))
+    assert re.search("CPF", texto(r)), "localizado na nova tentativa pula o RO (#706)"
     assert r["dadosProcesso"]["encontrado"] is True
 
 
@@ -119,7 +119,7 @@ async def test_processo_errado_digita_numero_novo_direto_no_retry_issue_77() -> 
     await f.iniciar()
     await f.responder("true", "true", "000000000")
     r = await f.responder("0000088-95.2026.8.19.0010")
-    assert re.search("Boletim de Ocorrência", texto(r))
+    assert re.search("CPF", texto(r)), "localizado na nova tentativa pula o RO (#706)"
     assert r["dadosProcesso"]["encontrado"] is True
 
 
@@ -485,3 +485,17 @@ async def test_565_e_dia_util(monkeypatch: pytest.MonkeyPatch, data: datetime.da
     monkeypatch.setattr(graph, "consultar_feriado_nacional_ou_estadual", falso)
     assert await graph.e_dia_util(data) is esperado
     assert chamadas == ([] if data.weekday() >= 5 else [data]), "fim de semana nem consulta o feriado"
+
+
+async def test_processo_localizado_pula_o_ro_e_conclui_urgente_sem_citar_boletim_issue_706() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    await f.responder("true", "true")
+    r = await f.responder("0000088-95.2026.8.19.0010")
+    assert not re.search("Boletim", texto(r))
+    r = await f.responder("12345678909")
+    assert r["statusFinal"] == "concluido"
+    assert r["tipoEncaminhamento"] == "urgente"
+    assert r["temRegistroOcorrencia"] is True
+    assert "Boletim" not in r["mensagemFinal"]
+    assert "Como você já tem um processo" in r["mensagemFinal"]

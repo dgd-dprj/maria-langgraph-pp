@@ -16,6 +16,8 @@ Vítima de violência doméstica buscando ajuda/proteção/encaminhamento juríd
      sim ou número direto → 3. "Qual o número do processo?" (se não veio direto) → consulta Verde (informativo)
         não encontrado, < 3 tentativas → "Quer tentar de novo?" (sim/não/número direto)
         esgotou (3 tentativas, ou respondeu "não")  → segue mesmo assim, NUNCA vira handoff (é só informativo)
+        ENCONTRADO (#706, pedido do Felipe/CRC DPRJ, 2026-12-09) → pula o passo 4: vale como RO (`temRegistroOcorrencia: true`,
+          encaminhamento urgente) e a mensagem final diz "Como você já tem um processo..." (sem citar Boletim)
      não → pula pro passo 4
 4. "Você já registrou o Boletim de Ocorrência (RO) na delegacia?"   (sim/não)
 5. [subgrafo `identificarAssistido`] "Qual o seu CPF?"   (texto — pulado se `cpf` já veio em dadosConhecidos)
@@ -84,7 +86,7 @@ A Tykhe consome este fluxo direto via `POST /atendimentos` com `flowId` explíci
 
 Antes de consultar órgão, o fluxo checa `GET /plantao/vigente` (sem parâmetro, plantões ativos agora). Se não vazio, usa `consultarOrgaosPlantaoViolenciaDomestica` (endpoint diferente, nem recebe RO) em vez da consulta normal.
 
-### Urgência = já tem RO
+### Urgência = já tem RO (ou processo localizado, #706)
 
 `temRegistroOcorrencia: true` vira `urgencia: true` no `POST /encaminhamento/encaminhar` (com `motivoUrgencia` fixo) — muda a mensagem final ("vou encaminhar com urgência... sem necessidade de agendamento" vs. o texto padrão) e o `tipoEncaminhamento` exposto (`urgente`/`padrao`).
 

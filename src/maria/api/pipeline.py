@@ -54,6 +54,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from maria.api.serializacao import Schema, serializar
 from maria.api.validacao import ErroValidacao, validar_corpo
+from maria.shared import correlacao
 from maria.shared._js import AUSENTE, numero_js, trim_js
 from maria.shared.logger import logger
 
@@ -516,13 +517,33 @@ class PipelineFastify:
         conteudo = json.dumps(corpo, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         transporte = httpx.ASGITransport(app=raiz, client=("127.0.0.1", 0))
         async with httpx.AsyncClient(transport=transporte, base_url="http://localhost:80") as cliente:
-            r = await cliente.request(metodo, url, headers={**cabecalhos, "content-type": "application/json"}, content=conteudo)
+            r = await cliente.request(
+                metodo,
+                url,
+                headers={
+                    **cabecalhos,
+                    "content-type": "application/json",
+                    **({correlacao.CABECALHO: c} if (c := correlacao.atual()) else {}),
+                },
+                content=conteudo,
+            )
         return RespostaInjetada(status=r.status_code, corpo_bruto=r.text)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        # #704: o id de correlação vale para a requisição inteira (logs, resposta e avisos da equipe).
+        recebido = next(
+            (v.decode("latin-1") for k, v in scope.get("headers", []) if k.decode("latin-1").lower() == "x-correlation-id"), None
+        )
+        token = correlacao.definir(correlacao.id_da_requisicao(recebido))
+        try:
+            await self._atender(scope, receive, send)
+        finally:
+            correlacao.restaurar(token)
+
+    async def _atender(self, scope: Scope, receive: Receive, send: Send) -> None:
         inicio = time.perf_counter()
         metodo: str = scope["method"]
         caminho: str = scope.get("raw_path", scope["path"].encode()).decode("latin-1")
@@ -569,7 +590,7 @@ class PipelineFastify:
                 await self._enviar(send, 404, corpo_404, {}, cabeca)
                 return
 
-        req_id = str(uuid.uuid4())
+        req_id = correlacao.atual() or str(uuid.uuid4())
         log = LogRequisicao(req_id)
         log.info("incoming request", req=req_log)
 
@@ -679,6 +700,9 @@ class PipelineFastify:
         dados = corpo.encode("utf-8")
         cabecalhos = {**({"content-type": content_type} if content_type is not None else {}), **{k.lower(): v for k, v in extras.items()}}
         cabecalhos["content-length"] = str(len(dados))
+        id_correlacao = correlacao.atual()
+        if id_correlacao is not None:
+            cabecalhos[correlacao.CABECALHO.lower()] = id_correlacao
         await send(
             {
                 "type": "http.response.start",

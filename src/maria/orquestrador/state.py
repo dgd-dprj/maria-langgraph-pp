@@ -91,3 +91,10 @@ class OrquestradorState(TypedDict, total=False):
     respostaDaPerguntaPronta: Any
     # #633: o motivo da 1ª pergunta pronta da conversa, para o log do desfecho (medir o relato vago). Nunca a mensagem.
     relatoVago: str | None
+    # #299 (só com CONDUCAO_RELATO_VAGO): quantas perguntas da condução a Maria já fez, se o menu numerado já foi
+    # mostrado, os botões da pergunta em espera (o medo: "Continuar a conversa" / "Falar depois") e o id da última frase
+    # de cada grupo do catálogo, para o rodízio não repetir. A emoção lida nunca fica no estado nem no log.
+    conducaoTentativa: int | None
+    conducaoMenu: bool | None
+    conducaoOpcoes: list[str] | None
+    conducaoUltimas: dict[str, str] | None

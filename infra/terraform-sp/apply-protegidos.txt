@@ -1,0 +1,42 @@
+# Endereços que a esteira de staging NUNCA aplica (issue #687). Um padrão `fnmatch` por linha, sobre o endereço sem a chave.
+# Mudança aqui é revisada em PR. O que não está listado e não tem `prod` no nome pode ser aplicado depois da aprovação.
+
+# Produção (prod.tf e tudo com "prod" no nome)
+*prod*
+
+# Rede e banco, compartilhados entre homologação e produção
+aws_vpc.*
+aws_subnet.*
+aws_internet_gateway.*
+aws_nat_gateway.*
+aws_eip.*
+aws_route.*
+aws_route_table.*
+aws_route_table_association.*
+aws_security_group.*
+aws_vpc_security_group_*
+aws_vpc_endpoint.*
+aws_db_instance.*
+aws_db_proxy*
+aws_db_subnet_group.*
+
+# Balanceador, cluster e repositório de imagens, compartilhados
+aws_lb.*
+aws_lb_listener.*
+aws_ecs_cluster.*
+aws_ecr_repository.*
+aws_ecr_lifecycle_policy.*
+
+# Segredos do banco, do histórico e valores de segredo (nunca pela esteira)
+aws_secretsmanager_secret.db
+aws_secretsmanager_secret.mensagens
+aws_secretsmanager_secret_version.*
+
+# Papel de deploy compartilhado (OIDC) e acesso ao banco pelo bastion
+aws_iam_role_policy.github_actions_deploy_sp
+aws_iam_instance_profile.bastion
+aws_iam_role.bastion
+aws_iam_role_policy_attachment.bastion_ssm
+aws_instance.bastion
+aws_iam_role.rds_proxy
+aws_iam_role_policy.rds_proxy

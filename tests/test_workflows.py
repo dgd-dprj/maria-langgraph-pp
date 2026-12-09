@@ -48,8 +48,18 @@ def test_ci_dispara_em_pr_para_develop_staging_e_main() -> None:
 def test_deploys_seguem_o_gitlab_flow() -> None:
     # #427: develop é dev (sem deploy), staging alimenta o release (QA), main é a produção.
     # A produção não mudou: continua disparando só em main.
-    assert _gatilhos(_carregar("deploy-release.yml")) == {"push": {"branches": ["staging"]}}
+    # #689: o release também dispara à mão (workflow_dispatch), para repetir a publicação que não começou.
+    assert _gatilhos(_carregar("deploy-release.yml")) == {"push": {"branches": ["staging"]}, "workflow_dispatch": None}
     assert _gatilhos(_carregar("deploy-prod.yml")) == {"push": {"branches": ["main"]}}
+
+
+def test_release_a_mao_so_publica_a_staging() -> None:
+    # #689: o disparo manual deixa escolher a branch; os dois jobs só rodam na staging, para nada fora dela
+    # (sem PR nem QA) chegar ao release.
+    jobs = _carregar("deploy-release.yml")["jobs"]
+    assert set(jobs) == {"test", "deploy"}
+    for job in jobs.values():
+        assert job["if"] == "github.ref == 'refs/heads/staging'"
 
 
 def _origem_do_pr(destino: str, origem: str) -> int:
@@ -510,17 +520,36 @@ def test_deploy_leva_a_versao_dos_fluxos_na_imagem_e_publica_a_tag_do_commit(nom
 
 
 def test_drift_cobre_o_sp_roda_por_agenda_e_avisa_so_o_sp_sem_mudar_o_resultado() -> None:
-    # #584: matriz Virgínia + SP, agenda diária, aviso só do SP e que nunca muda o resultado do plan.
+    # #584: agenda diária, aviso só do SP e que nunca muda o resultado do plan.
     workflow = _carregar("terraform-drift.yml")
     gatilhos = _gatilhos(workflow)
     assert gatilhos["schedule"] == [{"cron": "0 11 * * *"}]
     assert "infra/terraform-sp/**" in gatilhos["push"]["paths"]
+    assert gatilhos["push"]["branches"] == ["staging", "main"]  # #687: não roda mais na develop
     matriz = workflow["jobs"]["plan"]["strategy"]["matrix"]["include"]
-    assert {m["diretorio"]: m["avisa"] for m in matriz} == {"infra/terraform": False, "infra/terraform-sp": True}
-    assert workflow["jobs"]["plan"]["continue-on-error"] == "${{ !matrix.avisa }}"  # #500: Virgínia não falha
+    # #685: o plan da Virgínia saiu (produção legada derrubada na #681); só São Paulo.
+    assert {m["diretorio"]: m["avisa"] for m in matriz} == {"infra/terraform-sp": True}
+    assert "infra/terraform/**" not in gatilhos["push"]["paths"]
+    assert "continue-on-error" not in workflow["jobs"]["plan"]
     passos = _passos("terraform-drift.yml", "plan")
     plan = next(p for p in passos if p.get("id") == "plan")["run"]
     assert "-detailed-exitcode" in plan and "-lock=false" in plan and "apply" not in plan
     aviso = next(p for p in passos if "Avisar o drift" in p.get("name", ""))
     assert aviso["continue-on-error"] is True and aviso["if"].startswith("always()") and "matrix.avisa" in aviso["if"]
     assert "terraform apply" not in (WORKFLOWS / "terraform-drift.yml").read_text(encoding="utf-8")
+
+
+def test_apply_na_staging_tem_aprovacao_trava_e_role_propria() -> None:
+    # #687: só staging, plano com trava antes da aprovação, apply no environment `infra-staging`, um por vez.
+    workflow = _carregar("terraform-apply-staging.yml")
+    gatilhos = _gatilhos(workflow)
+    assert gatilhos["push"]["branches"] == ["staging"]
+    assert workflow["concurrency"] == {"group": "terraform-apply-sp", "cancel-in-progress": False}
+    jobs = workflow["jobs"]
+    assert "environment" not in jobs["plano"] and jobs["apply"]["environment"] == "infra-staging"
+    assert jobs["apply"]["needs"] == "plano"
+    texto = (WORKFLOWS / "terraform-apply-staging.yml").read_text(encoding="utf-8")
+    assert "vars.AWS_APPLY_ROLE_ARN" in texto and "guardar_apply_terraform.py" in texto
+    assert "upload-artifact" not in texto  # o plano pode ter valor sensível e o repositório é público
+    plano_run = next(p for p in jobs["plano"]["steps"] if p.get("id") == "plan")["run"]
+    assert "apply" not in plano_run and "-lock=false" in plano_run
