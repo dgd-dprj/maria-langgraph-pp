@@ -19,7 +19,10 @@ Privacidade: o texto vai ao modelo só depois de `anonimizar` (e-mail e qualquer
 processo). **Nomes não são removidos**: não há como fazer isso de forma confiável sem outro modelo. Nada do texto, da resposta do
 modelo nem do rótulo de uma conversa entra no log.
 
-Validação: o `v4` só foi medido com relatos inventados (#691), nunca com conversas reais.
+O `v5` (#694) é o `v4` com três exemplos de "sem risco" (prisão sem dizer quando, pedido desesperado): o `v4` marcava risco
+em "meu irmão foi preso e estou com medo", o mesmo caminho da calibração do Icaro.
+
+Validação: o `v4` e o `v5` só foram medidos com relatos inventados (#691, #694), nunca com conversas reais.
 `APP_ENV=test` nunca chama o Bedrock (rótulo de mentira, ou `MOCK_SENTIMENTO`, ex.: `medo 2 0` ou só o número).
 """
 
@@ -39,7 +42,7 @@ from maria.shared.bedrock import CONFIG_BOTOCORE
 from maria.shared.conversa_db import EMOCOES_V4, Emocao, Rotulo
 from maria.shared.logger import logger
 
-VERSAO_PROMPT = "v4"
+VERSAO_PROMPT = "v5"
 MODELO_PADRAO = "qwen.qwen3-32b-v1:0"
 PRAZO_DA_CLASSIFICACAO_S = 20.0
 
@@ -58,6 +61,9 @@ PROMPT = (
     "0 quando há só desespero, choro, pânico ou pedido de ajuda sem ameaça ou agressão agora; quando alguém está preso "
     "sem dizer que foi nas últimas horas; e em urgências sem violência nem prisão recente "
     "(despejo, luz cortada, pensão, dívida, remédio). "
+    'Exemplos sem risco: "meu irmão foi preso e estou com muito medo" -> medo 2 0; "meu filho tá preso" -> angustia 2 0; '
+    '"socorro pelo amor de Deus não sei o que fazer" -> angustia 1 0. '
+    'Exemplo com risco: "levaram meu marido preso hoje de manhã" -> angustia 1 1. '
     "Responda só os três itens. /no_think"
 )
 
