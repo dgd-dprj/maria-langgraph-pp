@@ -37,6 +37,8 @@ class ViolenciaDomesticaState(TypedDict, total=False):
     querTentarNovamenteProcesso: bool | None
     digitouProcessoDireto: bool | None
     temRegistroOcorrencia: bool | None
+    # #706: o RO não foi perguntado; o processo localizado o substitui.
+    registroPorProcesso: bool | None
     cpf: str | None
     dadosPessoa: DadosPessoa | None
     tentativasCpf: int | None

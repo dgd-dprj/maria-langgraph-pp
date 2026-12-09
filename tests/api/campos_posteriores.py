@@ -48,6 +48,8 @@ CAMPOS_DE_LOG_POSTERIORES: dict[str, CampoPosterior] = {
     # #633: o motivo da pergunta pronta para relato vago (na pergunta enviada e no desfecho).
     "perguntaPronta": CampoPosterior(issue=633, teste="tests/api/test_orquestrador_relato_vago.py"),
     "relatoVago": CampoPosterior(issue=633, teste="tests/api/test_orquestrador_relato_vago.py"),
+    # #704: o id de correlação da requisição, em toda linha escrita dentro dela.
+    "correlationId": CampoPosterior(issue=704, teste="tests/api/test_correlation_id.py"),
 }
 
 

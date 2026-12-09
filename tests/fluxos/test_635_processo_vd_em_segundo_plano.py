@@ -72,5 +72,5 @@ async def test_verde_rapido_continua_como_antes(verde_real: TransporteFalso) -> 
     f = Fluxo(obter_vd(), "teste-635-rapido")
     await f.iniciar()
     r = await f.responder("true", "true", NUMERO)
-    assert re.search("Boletim de Ocorrência", texto(r))
+    assert re.search("CPF", texto(r)), "processo localizado pula o RO (#706)"
     assert r["dadosProcesso"]["id"] == 31

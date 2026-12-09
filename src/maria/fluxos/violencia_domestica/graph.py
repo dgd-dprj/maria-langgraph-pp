@@ -227,9 +227,10 @@ def depois_de_consultar_processo(state: ViolenciaDomesticaState) -> str:
     # Consulta ainda em andamento (#635): segue para o RO sem esperar.
     if _js.verdadeiro(state.get("consultaProcessoPendente")):
         return "temRO"
-    # Processo é opcional: depois de 3 tentativas, segue para o RO mesmo assim.
+    # #706 (pedido do Felipe, CRC DPRJ, 2026-12-09): processo localizado já direciona ao órgão, sem perguntar o RO.
     if _js.verdadeiro(_js.opt(_ler(state, "dadosProcesso"), "encontrado")):
-        return "temRO"
+        return "processoLocalizado"
+    # Processo é opcional: depois de 3 tentativas, segue para o RO mesmo assim.
     return "temRO" if _js.coalesce(state.get("tentativasProcesso"), 0) >= 3 else "tentarNovamente"
 
 
@@ -254,6 +255,11 @@ def depois_de_pergunta_tentar_processo(state: ViolenciaDomesticaState) -> str:
     if not _js.verdadeiro(_ler(state, "querTentarNovamenteProcesso")):
         return "temRO"
     return "consultarProcesso" if _js.verdadeiro(_ler(state, "digitouProcessoDireto")) else "pedirNumeroProcesso"
+
+
+async def processo_localizado(state: ViolenciaDomesticaState) -> Atualizacao:
+    """#706: processo localizado vale como RO (órgão competente e encaminhamento urgente), sem perguntar."""
+    return {"temRegistroOcorrencia": True, "registroPorProcesso": True}
 
 
 async def preparar_pergunta_tem_ro(state: ViolenciaDomesticaState) -> Atualizacao:
@@ -421,12 +427,17 @@ async def falha_encaminhamento(state: ViolenciaDomesticaState) -> Atualizacao:
     return {"statusFinal": "handoff_humano", "motivoHandoff": "falha_encaminhamento", "mensagemFinal": MENSAGEM_FALHA_ENCAMINHAMENTO}
 
 
-def montar_mensagem_encaminhamento(orgao: Any, urgente: bool, encaminhamento_id: Any) -> str:
+def montar_mensagem_encaminhamento(orgao: Any, urgente: bool, encaminhamento_id: Any, por_processo: bool = False) -> str:
     """#393, item 3 (decisão da Nicole, 2026-11-17): o nome do órgão continua, para a pessoa saber aonde ir, e o
     município sai. O órgão é escolhido pelo endereço do cadastro, e quem informa o CPF de outra pessoa via a região
     dela. Antes: "... para <órgão> (<município>)." (#236)."""
     protocolo = f" Protocolo: {_js.texto_template(encaminhamento_id)}." if encaminhamento_id is not None else ""
     nome = _js.texto_template(_js.prop(orgao, "nome"))
+    if urgente and por_processo:
+        return (
+            f"Como você já tem um processo, vou encaminhar seu atendimento com urgência para {nome}"
+            f" — sem necessidade de agendamento.{protocolo}"
+        )
     if urgente:
         return (
             f"Como você já tem Boletim de Ocorrência, vou encaminhar seu atendimento com urgência para {nome}"
@@ -442,7 +453,7 @@ async def concluir(state: ViolenciaDomesticaState) -> Atualizacao:
     orgao = _orgao(state)
     urgente = _js.verdadeiro(_ler(state, "temRegistroOcorrencia"))
     mensagem = (
-        montar_mensagem_encaminhamento(orgao, urgente, state.get("encaminhamentoId"))
+        montar_mensagem_encaminhamento(orgao, urgente, state.get("encaminhamentoId"), _js.verdadeiro(state.get("registroPorProcesso")))
         if _js.verdadeiro(orgao)
         else MENSAGEM_SEM_ORGAO_DISPONIVEL
     )
@@ -467,6 +478,7 @@ _construtor.add_node("prepararPerguntaTentarNovamenteProcesso", preparar_pergunt
 _construtor.add_node("perguntaTentarNovamenteProcesso", pergunta_tentar_novamente_processo)
 _construtor.add_node("prepararPerguntaTemRO", preparar_pergunta_tem_ro)
 _construtor.add_node("pedirTemRO", pedir_tem_ro)
+_construtor.add_node("processoLocalizado", processo_localizado)
 _construtor.add_node("identificarAssistido", subgrafo_identificar_assistido)
 _construtor.add_node("cadastroPessoa", subgrafo_cadastro_pessoa)
 _construtor.add_node("falhaCadastro", falha_cadastro)
@@ -501,8 +513,13 @@ _construtor.add_edge("pedirNumeroProcesso", "consultarProcesso")
 _construtor.add_conditional_edges(
     "consultarProcesso",
     depois_de_consultar_processo,
-    {"temRO": "prepararPerguntaTemRO", "tentarNovamente": "prepararPerguntaTentarNovamenteProcesso"},
+    {
+        "temRO": "prepararPerguntaTemRO",
+        "processoLocalizado": "processoLocalizado",
+        "tentarNovamente": "prepararPerguntaTentarNovamenteProcesso",
+    },
 )
+_construtor.add_edge("processoLocalizado", "identificarAssistido")
 _construtor.add_edge("prepararPerguntaTentarNovamenteProcesso", "perguntaTentarNovamenteProcesso")
 _construtor.add_conditional_edges(
     "perguntaTentarNovamenteProcesso",
