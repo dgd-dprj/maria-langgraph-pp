@@ -12,7 +12,8 @@ name: Detectar drift de Terraform
 # #685: o plan da Virgínia saiu (a produção legada foi derrubada na #681); só São Paulo.
 on:
   push:
-    branches: [develop, main]
+    # #687: não roda mais na develop (só staging, onde o apply automático também vive, e main).
+    branches: [staging, main]
     paths:
       - "infra/terraform-sp/**"
   schedule:

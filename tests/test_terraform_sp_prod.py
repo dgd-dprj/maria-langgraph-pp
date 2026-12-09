@@ -38,6 +38,13 @@ def test_a_producao_nao_grava_nem_le_a_conversa_antes_do_ripd() -> None:
         assert [p for p in proibidas if p in texto] == [], f"{arquivo} liga a gravação da conversa (#649)"
 
 
+def test_a_producao_nao_liga_a_conducao_do_relato_vago() -> None:
+    """#299: a condução muda o que a Maria diz. Só no release, até o teste da equipe e o horário combinado; quem ligar na
+    produção tira esta trava e cita a decisão registrada."""
+    for arquivo in (SP / "prod.tf", VIRGINIA / "ecs.tf"):
+        assert "CONDUCAO_RELATO_VAGO" not in _texto(arquivo), f"{arquivo} liga a condução do relato vago (#299)"
+
+
 def test_o_service_de_producao_nasce_sem_tasks_e_sem_trocar_o_trafego() -> None:
     prod = _texto(SP / "prod.tf")
     padrao = re.search(r'variable "prod_desired_count"\s*\{[^}]*default\s*=\s*(\d+)', prod)

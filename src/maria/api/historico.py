@@ -36,6 +36,8 @@ def _mensagem(m: MensagemLida) -> dict[str, Any]:
         "rotulos": [
             {
                 "tom": r.tom,
+                "emocao": r.emocao,
+                "risco": r.risco,
             }
             for r in m.rotulos
         ],
