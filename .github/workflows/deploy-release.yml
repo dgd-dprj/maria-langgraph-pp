@@ -9,9 +9,14 @@ name: Deploy — release (homolog)
 # #463: o release roda só em São Paulo (sa-east-1) desde o corte do tráfego; o da Virgínia foi
 # desligado na #500. A imagem é publicada no ECR de São Paulo e o service `api-release-sp` é
 # redeployado lá.
+#
+# #689: `workflow_dispatch` repete a publicação à mão quando o push na staging não chega a rodar (em 2026-12-07 o
+# merge do #680 terminou em startup_failure, erro do GitHub, e execução nesse estado não aceita "re-run"). Os dois
+# jobs só rodam na staging: o disparo manual a partir de outra branch é pulado e não publica nada no release.
 on:
   push:
     branches: [staging]
+  workflow_dispatch:
 
 # Issue #64 — 2 pushes próximos em develop disparavam 2 runs em paralelo,
 # cada um forçando novo deployment no MESMO serviço ECS ao mesmo tempo. O
@@ -37,6 +42,7 @@ env:
 
 jobs:
   test:
+    if: github.ref == 'refs/heads/staging'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +55,7 @@ jobs:
 
   deploy:
     needs: test
+    if: github.ref == 'refs/heads/staging'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

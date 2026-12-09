@@ -121,9 +121,20 @@ def interpretar(saida: str) -> Leitura | None:
     return Leitura(SINONIMOS.get(emocao, cast(Emocao, emocao)), int(humor), risco == "1")
 
 
+# #699 (decisão da Nicole, 09/12): a análise de sentimento (este classificador e a condução do relato vago, #299) fica só
+# na develop por enquanto. Nos ambientes publicados, as chaves são ignoradas mesmo ligadas na task; para voltar a valer
+# no release, tire "release" daqui num PR.
+AMBIENTES_SEM_ANALISE_DE_SENTIMENTO = frozenset({"release", "producao"})
+
+
+def analise_de_sentimento_permitida() -> bool:
+    """Falso no release e na produção (`MARIA_AMBIENTE`); verdadeiro na develop e nos testes locais."""
+    return os.environ.get("MARIA_AMBIENTE", "").strip().lower() not in AMBIENTES_SEM_ANALISE_DE_SENTIMENTO
+
+
 def classificacao_ligada() -> bool:
-    """`CLASSIFICAR_TOM=true` liga a classificação em segundo plano. Ausente ou outro valor: desligada."""
-    return os.environ.get("CLASSIFICAR_TOM", "").strip().lower() == "true"
+    """`CLASSIFICAR_TOM=true` liga a classificação em segundo plano, fora do release e da produção (#699)."""
+    return analise_de_sentimento_permitida() and os.environ.get("CLASSIFICAR_TOM", "").strip().lower() == "true"
 
 
 _cliente: Any = None

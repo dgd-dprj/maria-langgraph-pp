@@ -42,11 +42,21 @@ async def test_desligada_o_relato_sem_assunto_vai_para_outros_como_antes(
     assert (corpo["status"], corpo.get("tipoCaso")) == ("redirecionado", "outros")
 
 
-@pytest.mark.parametrize("ambiente", ["producao", "release"])
-async def test_ligada_pergunta_depois_mostra_o_menu_e_o_numero_escolhe(
+@pytest.mark.parametrize("ambiente", ["release", "producao", "Release "])
+async def test_no_release_e_na_producao_a_chave_ligada_e_ignorada(
     cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch, sem_assunto: None, ambiente: str
 ) -> None:
+    """#699: a análise de sentimento fica só na develop; nos ambientes publicados, o relato vago vai para "outros"."""
     monkeypatch.setenv("MARIA_AMBIENTE", ambiente)
+    monkeypatch.setenv("CONDUCAO_RELATO_VAGO", "true")
+    corpo = await _falar(cliente, auth, _chat(), mensagem=RELATO_VAGO)
+    assert (corpo["status"], corpo.get("tipoCaso")) == ("redirecionado", "outros")
+
+
+async def test_ligada_pergunta_depois_mostra_o_menu_e_o_numero_escolhe(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch, sem_assunto: None
+) -> None:
+    monkeypatch.delenv("MARIA_AMBIENTE", raising=False)
     monkeypatch.setenv("CONDUCAO_RELATO_VAGO", "true")
     chat = _chat()
     corpo = await _falar(cliente, auth, chat, mensagem=RELATO_VAGO)

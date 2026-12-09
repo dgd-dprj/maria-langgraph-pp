@@ -1,7 +1,7 @@
 """Trava do apply automático do Terraform de SP na staging (issue #687).
 
 Lê o plano em JSON (`terraform show -json`) e decide se a esteira pode pedir aprovação e aplicar. **Bloqueia** (código 1) quando o
-plano tem qualquer `delete` ou recriação, ou qualquer mudança num endereço da lista de protegidos
+plano tem qualquer `delete` ou recriação (salvo `RECRIAVEIS`), ou qualquer mudança num endereço da lista de protegidos
 (`infra/terraform-sp/apply-protegidos.txt`:
 produção e recursos compartilhados). Sem bloqueio, imprime o resumo (ação e endereço, sem a chave entre colchetes e sem nenhum valor do
 plano) e o seu SHA-256, que o job de apply confere de novo depois da aprovação. Nunca imprime valores do plano.
@@ -16,6 +16,10 @@ from pathlib import Path
 from typing import Any
 
 ACOES = ("delete", "create", "update")
+
+# Recriar estes endereços é rotina e não apaga dado: a task definition só registra uma revisão nova e desativa a antiga (#697).
+# Match exato; `aws_ecs_task_definition.api_prod` não entra (e o padrão `*prod*` continua barrando). `apagar` puro segue bloqueado.
+RECRIAVEIS = frozenset({"aws_ecs_task_definition.api"})
 
 
 def carregar_protegidos(arquivo: Path) -> list[str]:
@@ -49,7 +53,7 @@ def analisar(plano: dict[str, Any], protegidos: list[str]) -> tuple[list[str], l
             continue
         endereco = endereco_sem_chave(str(recurso.get("address", "")))
         resumo.add(f"{acao} {endereco}")
-        if acao in ("apagar", "recriar"):
+        if acao == "apagar" or (acao == "recriar" and endereco not in RECRIAVEIS):
             motivos.append(f"{acao} {endereco}: apagar ou recriar recurso nunca é automático")
         padrao = next((p for p in protegidos if fnmatchcase(endereco, p)), None)
         if padrao is not None:

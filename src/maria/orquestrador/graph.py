@@ -38,7 +38,7 @@ from maria.fluxos._fabrica import FabricaGrafo, GrafoCompilado
 from maria.ia.classificar_fluxos import classificar_fluxos_plausiveis
 from maria.ia.classificar_necessidades import classificar_necessidades
 from maria.ia.desambiguar import CandidatoParaDesambiguar, gerar_pergunta_desambiguacao
-from maria.ia.sentimento import Leitura, LeituraNaHora, ler_na_hora
+from maria.ia.sentimento import Leitura, LeituraNaHora, analise_de_sentimento_permitida, ler_na_hora
 from maria.ia.sumarizar import sumarizar_relato
 from maria.orquestrador import conducao
 from maria.orquestrador import fila as _fila
@@ -181,8 +181,8 @@ _SEM_EMOCAO = Leitura("neutra", 3, False)
 
 
 def conducao_ligada() -> bool:
-    """`CONDUCAO_RELATO_VAGO=true` liga a condução (só no release, até o teste da equipe). Ausente: o caminho de antes."""
-    return os.environ.get("CONDUCAO_RELATO_VAGO", "").strip().lower() == "true"
+    """`CONDUCAO_RELATO_VAGO=true` liga a condução, fora do release e da produção (#699). Ausente: o caminho de antes."""
+    return analise_de_sentimento_permitida() and os.environ.get("CONDUCAO_RELATO_VAGO", "").strip().lower() == "true"
 
 
 def _com_tokens_da_leitura(resultado: dict[str, Any], lido: LeituraNaHora | None) -> dict[str, Any]:
