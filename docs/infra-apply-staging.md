@@ -12,7 +12,7 @@ Desdobra a #396. Workflow: `.github/workflows/terraform-apply-staging.yml`. Trav
 
 ## O que continua manual
 
-Produção, recursos compartilhados e qualquer `delete`: `terraform apply -target=...` com OK escrito do Ícaro (regra do `CLAUDE.md`). Plano bloqueado pela trava cai aqui. Para liberar um endereço na esteira, edite `apply-protegidos.txt` em PR.
+Produção, recursos compartilhados e qualquer `delete` (única recriação liberada: `aws_ecs_task_definition.api`, que só registra revisão nova; lista `RECRIAVEIS` em `scripts/guardar_apply_terraform.py`, #697): `terraform apply -target=...` com OK escrito do Ícaro (regra do `CLAUDE.md`). Plano bloqueado pela trava cai aqui. Para liberar um endereço na esteira, edite `apply-protegidos.txt` em PR.
 
 ## Passo a passo para o Ícaro (nada disso é aplicado pelo PR)
 

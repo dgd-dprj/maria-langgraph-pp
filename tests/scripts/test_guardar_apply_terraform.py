@@ -81,3 +81,33 @@ def test_main_confere_o_resumo_aprovado(tmp_path: Path, capsys: pytest.CaptureFi
     assert f"sha256={sha}" in capsys.readouterr().out
     assert main([str(plano), "--protegidos", str(PROTEGIDOS_REAL), "--esperado", sha]) == 0
     assert main([str(plano), "--protegidos", str(PROTEGIDOS_REAL), "--esperado", "outro"]) == 1
+
+
+def test_recriar_task_definition_da_homologacao_passa() -> None:
+    """#697: a task definition só ganha revisão nova; não apaga dado."""
+    resumo, motivos = analisar(
+        _plano(("aws_ecs_task_definition.api", "delete", "create"), ("aws_ecs_service.api", "update")), _protegidos()
+    )
+    assert motivos == []
+    assert resumo == ["alterar aws_ecs_service.api", "recriar aws_ecs_task_definition.api"]
+
+
+@pytest.mark.parametrize(
+    "endereco, acoes",
+    [
+        ("aws_ecs_task_definition.api_prod", ("delete", "create")),
+        ("aws_ecs_task_definition.api", ("delete",)),
+        ("aws_ecs_service.api", ("delete", "create")),
+    ],
+)
+def test_so_a_recriacao_da_task_definition_de_homologacao_e_liberada(endereco: str, acoes: tuple[str, ...]) -> None:
+    _, motivos = analisar(_plano((endereco, *acoes)), _protegidos())
+    assert motivos
+
+
+def test_politica_iam_do_deploy_continua_barrada_junto_da_task_definition() -> None:
+    _, motivos = analisar(
+        _plano(("aws_ecs_task_definition.api", "delete", "create"), ("aws_iam_role_policy.github_actions_deploy_sp", "update")),
+        _protegidos(),
+    )
+    assert len(motivos) == 1 and "github_actions_deploy_sp" in motivos[0]
