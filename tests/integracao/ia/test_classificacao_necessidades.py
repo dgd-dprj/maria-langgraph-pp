@@ -34,7 +34,8 @@ NOVO = "tykhe:novo-processo"
 
 # (cenário, relato, assuntos da fila). Fila de 1 assunto = segue direto, como hoje.
 MULTI: list[tuple[str, str, set[str]]] = [
-    ("M1-pp-plano", "meu irmao ta preso e o plano da minha mae n quer libera a cirurgia dela", {PP, PLANO}),
+    # #718 (decisão da Nicole, 10/12): prisão sem data e sem pedido sobre o preso é contexto. Era {PP, PLANO}.
+    ("M1-pp-plano", "meu irmao ta preso e o plano da minha mae n quer libera a cirurgia dela", {PLANO}),
     ("M2-vd-pp-agora", "meu marido me bate qnd bebe e meu filho rodou ontem a noite", {VD, PP}),
     # #472 (critério da Nicole, 2026-11-12): o relato não pede nada sobre o irmão (visita, processo, transferência),
     # então pela regra de 28/10 a prisão é contexto e o esperado é só a saúde, como no M5. Era {PP, SAUDE}.
@@ -49,13 +50,33 @@ MULTI: list[tuple[str, str, set[str]]] = [
     ("M5-pp-tratamento", "ow meu marido ta na cana e o convenio cortou o tratamento do meu filho", {SAUDE}),
     ("M6-vd-pensao", "preciso de ajuda pq meu ex me ameaçou e tb ele n paga a pensao das crianças", {VD, NOVO}),
     ("M7-uti-pp-agora", "minha mae ta internada e o hospital do sus n tem vaga na uti e meu filho foi preso agr de manha", {SAUDE, PP}),
-    ("M8-pp-plano", "meu irmao ta preso faz 2 anos e o plano da minha mae negou a cirurgia", {PP, PLANO}),
+    # #718: prisão antiga ("faz 2 anos") sem pedido sobre o preso é contexto. Era {PP, PLANO}.
+    ("M8-pp-plano", "meu irmao ta preso faz 2 anos e o plano da minha mae negou a cirurgia", {PLANO}),
     # Prótese sem falar de cirurgia é fronteira do escopo da #386 (a prótese pode ser da cirurgia): nas rodadas
     # de 06/11, a IA mandou uma vez para a saúde da Tykhe e uma vez para o plano. Os dois valem.
-    ("M9-pp-protese", "meu filho ta preso em bangu e a amil n quer pagar a protese do meu pai", {PP, SAUDE, PLANO}),
+    # #718: a prisão ("ta preso em bangu", sem data e sem pedido) é contexto; sobra um dos dois assuntos de saúde.
+    ("M9-pp-protese", "meu filho ta preso em bangu e a amil n quer pagar a protese do meu pai", {SAUDE, PLANO}),
     ("M10-um-so", "meu filho foi pres semana passada", {PP}),
     # Decisão de 28/10: a prisão só como contexto de outro pedido não é pedido sobre pessoa presa.
     ("M11-prisao-contexto", "meu marido ta preso e eu quero me divorciar dele", {NOVO}),
+    # #718 (10/12): relatos novos, escritos antes do ajuste do prompt, para medir se ele vale fora dos relatos de cima.
+    # A prisão só como contexto de outro pedido: só o outro pedido.
+    ("M13-pp-contexto-insulina", "minha esposa ta presa e o posto nao tem a insulina do meu filho", {SAUDE}),
+    ("M14-pp-contexto-plano", "meu irmao rodou mes passado e o plano negou a cirurgia do meu pai", {PLANO}),
+    ("M15-pp-contexto-vd", "meu marido ta no sistema faz 1 ano e meu ex me ameaçou ontem na porta de casa", {VD}),
+    # A prisão como pedido de verdade: o ajuste não pode esconder o pedido sobre o preso.
+    ("M16-pp-pedido-cadeia", "meu filho ta preso e n sei pra qual cadeia levaram ele, e o posto n tem o remedio da minha vo", {PP, SAUDE}),
+    ("M17-pp-pedido-visita", "meu marido foi preso ontem e quero visitar ele, e a unimed negou minha cirurgia", {PP, PLANO}),
+]
+
+# #718 (10/12): relatos novos de um assunto só, no formato dos CASOS da #386, escritos antes do ajuste do prompt.
+NOVOS_UM: list[tuple[str, str, set[str], set[str], bool]] = [
+    ("H3-upa", "a upa nao tem o remedio de pressao do meu pai", {SAUDE}, {PLANO}, True),
+    ("H3-sus-fila", "to na fila do sus pra operar a vesicula faz 6 mes", {SAUDE}, {PLANO}, True),
+    ("H3-clinica", "a clinica da familia n consegue marcar minha cirurgia de catarata", {SAUDE}, {PLANO}, True),
+    ("H3-hospital-publico", "o hospital publico cancelou a operaçao da minha filha", {SAUDE}, {PLANO}, True),
+    # "Operar" sem dizer se é pelo plano ou pelo SUS: a mesma dúvida do H4.
+    ("H4-operacao", "meu pai precisa fazer uma operaçao no coraçao", {PLANO, SAUDE}, set(), False),
 ]
 
 
@@ -90,7 +111,7 @@ async def _destino(resultado: cn.ResultadoNecessidades) -> str:
     return "desambiguacao" if candidatos else "nenhum"
 
 
-@pytest.mark.parametrize(("cenario", "relato", "precisa", "nao_pode", "so"), CASOS, ids=[c[0] for c in CASOS])
+@pytest.mark.parametrize(("cenario", "relato", "precisa", "nao_pode", "so"), CASOS + NOVOS_UM, ids=[c[0] for c in CASOS + NOVOS_UM])
 async def test_386_o_destino_de_um_assunto_so_nao_muda(cenario: str, relato: str, precisa: set[str], nao_pode: set[str], so: bool) -> None:
     resultado = await _classificar(relato)
     destino = await _destino(resultado)
@@ -108,11 +129,9 @@ async def test_386_o_destino_de_um_assunto_so_nao_muda(cenario: str, relato: str
         assert destino not in nao_pode, f"não podia ir para {destino}"
 
 
-# #472 (2026-11-12): regra pendente, não regressão. Com o Qwen e as regras da #465, a prisão citada só como
-# contexto ainda vira assunto (M4 e M5 erram 3 de 3; o M12, com a prisão como pedido, acerta). Sai daqui quando a
-# regra da prisão como contexto entrar e os dois passarem. `strict=False`: se passarem antes, aparecem como XPASS.
-PENDENTES_472 = pytest.mark.xfail(reason="#472: prisão citada só como contexto ainda vira assunto (regra pendente)", strict=False)
-PENDENTES = {"M4-pp-posto": PENDENTES_472, "M5-pp-tratamento": PENDENTES_472}
+# #472 (2026-11-12) deixou M4 e M5 como xfail: a prisão citada só como contexto virava assunto. #718 (10/12): a IA diz
+# como a prisão aparece (campo `prisao`) e o código tira a de contexto; os dois passaram 3 de 3 e saíram do xfail.
+PENDENTES: dict[str, pytest.MarkDecorator] = {}
 
 
 @pytest.mark.parametrize(
@@ -125,8 +144,8 @@ async def test_multi_fluxo_acha_os_assuntos(cenario: str, relato: str, esperado:
     print(f"\n[{cenario}] fila={[(i['id'], i['evidencia'], i['urgente']) for i in fila]} duvida={resultado['idsEmAmbiguidade']}")
     achados = {i["id"] for i in fila}
     if cenario.startswith("M9"):
-        # Fronteira: a pessoa presa e um dos dois assuntos de saúde.
-        assert PP in achados and len(achados) == 2 and achados <= esperado
+        # Fronteira: um dos dois assuntos de saúde, sozinho (#718: a prisão sem data e sem pedido é contexto).
+        assert len(achados) == 1 and achados <= esperado
     else:
         assert achados == esperado
     for item in fila:
