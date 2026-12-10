@@ -17,7 +17,8 @@ equipe aprovar as frases). Quem chama roda isto depois da resposta, com prazo, e
 
 Privacidade: o texto vai ao modelo só depois de `anonimizar` (e-mail e qualquer sequência de números: CPF, telefone, RG,
 processo). **Nomes não são removidos**: não há como fazer isso de forma confiável sem outro modelo. Nada do texto, da resposta do
-modelo nem do rótulo de uma conversa entra no log.
+modelo nem do rótulo de uma conversa entra no log. A chamada vai pelo projeto do Bedrock com retenção zero (#712): o
+Bedrock não guarda a entrada nem a saída.
 
 O `v5` (#694) é o `v4` com três exemplos de "sem risco" (prisão sem dizer quando, pedido desesperado): o `v4` marcava risco
 em "meu irmão foi preso e estou com medo", o mesmo caminho da calibração do Icaro.
@@ -157,12 +158,24 @@ def _obter_cliente() -> Any:
         return _cliente
 
 
+# #712: projeto do Bedrock com retenção zero (`none`), só para este classificador. A conta e o projeto `default` ficam em
+# `inherit`, em que o Bedrock pode guardar entradas e saídas até 30 dias para detectar abuso. O Qwen3-32B aceita `none`
+# (chamada de teste, 2026-12-10). `SENTIMENTO_PROJETO_BEDROCK` troca o projeto; vazia, a chamada vai pelo `default`.
+PROJETO_COM_RETENCAO_ZERO = "proj_g4uengtpffhdsmnqhqh6"
+
+
+def projeto_do_bedrock() -> str:
+    return os.environ.get("SENTIMENTO_PROJETO_BEDROCK", PROJETO_COM_RETENCAO_ZERO).strip()
+
+
 def _chamar(texto: str, modelo: str) -> dict[str, Any]:
+    projeto = projeto_do_bedrock()
     resposta: dict[str, Any] = _obter_cliente().converse(
         modelId=modelo,
         system=[{"text": PROMPT}],
         messages=[{"role": "user", "content": [{"text": texto}]}],
         inferenceConfig={"maxTokens": 300, "temperature": 0},
+        **({"projectIdentifier": projeto} if projeto else {}),
     )
     return resposta
 
