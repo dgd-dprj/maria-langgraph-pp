@@ -56,6 +56,12 @@ variable "bedrock_model_arns" {
   description = "ARNs que a task role pode invocar no Bedrock. O padrão cobre os modelos Qwen in-region (dados no Brasil), o Ministral 14B (a volta atrás do Qwen, #482) e o Titan Embed Text v2 (embeddings dos fluxos, `BEDROCK_EMBEDDING_MODEL_ID`). Para um perfil global (ex.: Claude Haiku), acrescente o inference-profile e o foundation-model das outras regiões."
 }
 
+variable "bedrock_projeto_sentimento" {
+  type        = string
+  default     = "proj_g4uengtpffhdsmnqhqh6"
+  description = "ID do projeto do Bedrock `sentimento-zdr` (retenção zero, #712), por onde o classificador de sentimento chama o modelo. A task role do release pode invocar por ele (#714)."
+}
+
 variable "alerta_custo_ecr_emails" {
   description = "E-mails que recebem o alerta quando o custo mensal do ECR passar do limite (#544). Vazio = sem orçamento."
   type        = list(string)
