@@ -10,22 +10,29 @@ name: Detectar drift de Terraform
 # Issue #584 — cobre também o Terraform de São Paulo (onde está a infra viva), roda todo dia às 8h de Brasília
 # e, no SP, avisa o grupo do Telegram quando o plan mostra diferença ou falha. Só lê (plan), nunca aplica.
 # #685: o plan da Virgínia saiu (a produção legada foi derrubada na #681); só São Paulo.
+#
+# #728: não roda mais no push. No push para a staging o código chega antes do apply, que espera a aprovação do
+# Ícaro (environment `infra-staging`); na main o apply é manual. Comparar nesse momento sempre acusa o que só espera
+# o apply (em 14/12, a promoção #726/#727 levou a permissão da #714 e o aviso disse "drift"). Em vez disso, roda
+# quando o apply da staging termina, para conferir que a AWS ficou igual ao código. Na agenda, se houver apply
+# esperando aprovação, o aviso diz isso, e não "drift".
 on:
-  push:
-    # #687: não roda mais na develop (só staging, onde o apply automático também vive, e main).
-    branches: [staging, main]
-    paths:
-      - "infra/terraform-sp/**"
   schedule:
     - cron: "0 11 * * *"
+  workflow_run:
+    workflows: ["Terraform SP — apply na staging"]
+    types: [completed]
   workflow_dispatch: {}
 
 permissions:
   id-token: write # necessário pro OIDC (aws-actions/configure-aws-credentials)
   contents: read
+  actions: read # #728: ver se há apply da staging esperando aprovação
 
 jobs:
   plan:
+    # Depois do apply, só se ele terminou bem (um apply que falhou já avisa por conta própria).
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -39,12 +46,12 @@ jobs:
       run:
         working-directory: ${{ matrix.diretorio }}
     steps:
-      # A rodada diária e a manual comparam a AWS com a staging, que é o que a esteira aplica (#687). Sem o ref,
-      # o agendamento lê a develop, e o que espera a próxima promoção vira drift falso todo dia (em 11/12, a
-      # permissão do projeto sentimento-zdr da #714, que a decisão da #717 deixou para 2027). No push, o próprio commit.
+      # Sempre compara a AWS com a staging, que é o que a esteira aplica (#687). Sem o ref, o agendamento lê a
+      # develop, e o que espera a próxima promoção vira drift falso todo dia (#722: em 11/12, a permissão do
+      # projeto sentimento-zdr da #714).
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || 'staging' }}
+          ref: staging
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
@@ -57,8 +64,20 @@ jobs:
 
       - run: terraform init -input=false
 
+      # #728: o apply da staging que espera aprovação explica a diferença; o aviso diz isso, e não "drift".
+      - name: Apply da staging esperando aprovação?
+        id: esperando
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list -R "$GITHUB_REPOSITORY" --workflow terraform-apply-staging.yml --status waiting --limit 1 \
+            --json url,createdAt --jq '.[0] | select(.) | "url=\(.url)\ndesde=\(.createdAt)"' >> "$GITHUB_OUTPUT" || true
+
       - name: terraform plan (falha se tiver drift pendente)
         id: plan
+        env:
+          APPLY_ESPERANDO: ${{ steps.esperando.outputs.url }}
         run: |
           set +e
           terraform plan -detailed-exitcode -lock=false -input=false -out="$RUNNER_TEMP/plano.tfplan"
@@ -66,6 +85,10 @@ jobs:
           echo "codigo=$CODIGO" >> "$GITHUB_OUTPUT"
           if [ "$CODIGO" = "2" ]; then
             terraform show -json "$RUNNER_TEMP/plano.tfplan" > "$RUNNER_TEMP/plano.json"
+            if [ -n "$APPLY_ESPERANDO" ]; then
+              echo "::notice::A diferença espera a aprovação na staging, não é drift: $APPLY_ESPERANDO"
+              exit 0
+            fi
           fi
           exit "$CODIGO"
 
@@ -79,4 +102,6 @@ jobs:
           URL_DA_EXECUCAO: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           AVISOS_TOPIC_ARN: ${{ vars.AVISOS_TOPIC_ARN }}
           AVISOS_REGIAO: sa-east-1
+          APPLY_ESPERANDO: ${{ steps.esperando.outputs.url }}
+          APPLY_ESPERANDO_DESDE: ${{ steps.esperando.outputs.desde }}
         run: python3 scripts/avisar_drift.py

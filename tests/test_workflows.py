@@ -524,14 +524,22 @@ def test_drift_cobre_o_sp_roda_por_agenda_e_avisa_so_o_sp_sem_mudar_o_resultado(
     workflow = _carregar("terraform-drift.yml")
     gatilhos = _gatilhos(workflow)
     assert gatilhos["schedule"] == [{"cron": "0 11 * * *"}]
-    assert "infra/terraform-sp/**" in gatilhos["push"]["paths"]
-    assert gatilhos["push"]["branches"] == ["staging", "main"]  # #687: não roda mais na develop
+    # #728: sem push (o código chega antes do apply aprovado); roda depois do apply da staging.
+    assert "push" not in gatilhos
+    assert gatilhos["workflow_run"] == {"workflows": ["Terraform SP — apply na staging"], "types": ["completed"]}
+    assert "conclusion == 'success'" in workflow["jobs"]["plan"]["if"]
+    assert _carregar("terraform-apply-staging.yml")["name"] == "Terraform SP — apply na staging"
     matriz = workflow["jobs"]["plan"]["strategy"]["matrix"]["include"]
     # #685: o plan da Virgínia saiu (produção legada derrubada na #681); só São Paulo.
     assert {m["diretorio"]: m["avisa"] for m in matriz} == {"infra/terraform-sp": True}
-    assert "infra/terraform/**" not in gatilhos["push"]["paths"]
     assert "continue-on-error" not in workflow["jobs"]["plan"]
     passos = _passos("terraform-drift.yml", "plan")
+    # #722: sempre a staging, que é o que a esteira aplica.
+    assert next(p for p in passos if str(p.get("uses", "")).startswith("actions/checkout"))["with"]["ref"] == "staging"
+    # #728: o apply esperando aprovação não vira drift.
+    esperando = next(p for p in passos if p.get("id") == "esperando")
+    assert "--status waiting" in esperando["run"] and "terraform-apply-staging.yml" in esperando["run"]
+    assert workflow["permissions"]["actions"] == "read"
     plan = next(p for p in passos if p.get("id") == "plan")["run"]
     assert "-detailed-exitcode" in plan and "-lock=false" in plan and "apply" not in plan
     aviso = next(p for p in passos if "Avisar o drift" in p.get("name", ""))
