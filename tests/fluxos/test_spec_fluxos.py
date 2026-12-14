@@ -132,9 +132,10 @@ def _rotas_pp(apenado: object = APENADO, pessoa: object = PESSOA) -> dict[tuple[
 # Extraída de develop @ 0aecd98 (addEdge e addConditionalEdges dos graph.ts).
 
 ARESTAS_VD = {
-    # #706: processo localizado pula o RO.
-    ("consultarProcesso", "processoLocalizado"),
-    ("processoLocalizado", "identificarAssistido"),
+    # #706/#724: número de processo informado pula o RO.
+    ("consultarProcesso", "processoInformado"),
+    ("perguntaTentarNovamenteProcesso", "processoInformado"),
+    ("processoInformado", "identificarAssistido"),
     ("__start__", "prepararPerguntaEhVitima"),
     ("assistidoNaoConfirmado", "__end__"),
     ("cadastroPessoa", "assistidoNaoConfirmado"),
@@ -145,7 +146,6 @@ ARESTAS_VD = {
     ("consultarOrgaos", "criarEncaminhamento"),
     ("consultarOrgaos", "semOrgaoDisponivel"),
     ("consultarPlantao", "consultarOrgaos"),
-    ("consultarProcesso", "prepararPerguntaTemRO"),
     ("consultarProcesso", "prepararPerguntaTentarNovamenteProcesso"),
     ("cpfEsgotado", "__end__"),
     ("criarEncaminhamento", "concluir"),
@@ -168,7 +168,6 @@ ARESTAS_VD = {
     ("pedirTemRO", "identificarAssistido"),
     ("perguntaTentarNovamenteProcesso", "consultarProcesso"),
     ("perguntaTentarNovamenteProcesso", "prepararPerguntaNumeroProcesso"),
-    ("perguntaTentarNovamenteProcesso", "prepararPerguntaTemRO"),
     ("prepararPerguntaEhVitima", "pedirEhVitima"),
     ("prepararPerguntaNumeroProcesso", "pedirNumeroProcesso"),
     ("prepararPerguntaTemProcesso", "pedirTemProcesso"),
@@ -279,7 +278,7 @@ PERGUNTAS_VD_PROCESSO = [
     {"pergunta": "Qual o número do processo? Informe apenas os números.", "tipo": "texto"},
     {"pergunta": "Não encontrei esse número de processo (tentativa 2 de 3). Quer tentar de novo?", "tipo": "sim_nao", "opcoes": SIM_NAO},
     {"pergunta": "Qual o número do processo? Informe apenas os números.", "tipo": "texto"},
-    {"pergunta": "Você já registrou o Boletim de Ocorrência (RO) na delegacia?", "tipo": "sim_nao", "opcoes": SIM_NAO},
+    # #724: com número de processo informado, o RO não é perguntado.
     {"pergunta": "Qual o seu CPF? Informe apenas os números.", "tipo": "texto"},
 ]
 
@@ -313,7 +312,7 @@ async def test_2_interrupts_violencia_domestica_com_cadastro() -> None:
 
 
 async def test_2_interrupts_violencia_domestica_retry_de_processo() -> None:
-    respostas = ["Sim", "Sim", "000000000", "Sim", "000000000", "Sim", "000000000", "Não"]
+    respostas = ["Sim", "Sim", "000000000", "Sim", "000000000", "Sim", "000000000"]
     _, perguntas, _ = await _conversa(obter_vd(), {}, respostas)
     assert json_stringify(perguntas) == json_stringify(PERGUNTAS_VD_PROCESSO)
 
