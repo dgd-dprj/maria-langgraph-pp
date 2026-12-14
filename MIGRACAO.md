@@ -1248,6 +1248,17 @@ Duas coisas diferentes:
 - **O defeito era do teste.** Com `TTL_INATIVIDADE_HORAS=0`, a Maria pergunta se a pessoa quer continuar quando o intervalo desde a última atividade é maior que zero. No Windows, o relógio anda em degraus de cerca de 15 ms, e a criação e a resposta às vezes caíam no mesmo degrau: o intervalo dava zero, e o teste falhava de vez em quando (`ttl_c0_confirmacao` da pr2, 1 vez em cerca de 14, achado no PR #541). No Linux do CI o degrau é bem menor. Na produção, com 24 h, isso não acontece.
 - **A correção:** o teste diz que o tempo passou. `tests/api/relogio.py` troca o relógio que o TTL lê por um 1 segundo à frente do real. Ele vale nos 27 cenários da pr2 que definem o TTL e nos 3 arquivos de teste que o zeram (`test_ttl_inatividade.py`, `test_destino.py` e `test_webhook_whatsapp.py`). O `test_spec_api_pr2.py` já para o relógio de propósito, para conferir o intervalo zero, e não mudou. O código da Maria não mudou. Conferido com 20 rodadas seguidas, sem falha.
 
+## A permissão do sentimento fica só na develop (decidido em 2026-12-14, #729)
+
+- **Decisão da Nicole:** a permissão do projeto `sentimento-zdr` (#714) volta a valer só na `develop`, como a análise de sentimento (#717, 10/12). O apply da staging que esperava aprovação (execução 49319415580) foi cancelado em 14/12, sem nada aplicado.
+- **Por quê:** a esteira promove a `develop` inteira. A promoção de 14/12 (#726 e #727), feita para levar a #724, levou a permissão para a `staging` e a `main`, e o drift avisou "1 a criar". Desfazer o PR #715 não resolve: para continuar na `develop`, ele teria que voltar, e a próxima promoção o levaria de novo.
+- **Como:** variável `sentimento_zdr_ativo`, com padrão `false`, e `count` no recurso. É o mesmo jeito que o código já usa para a análise: `analise_de_sentimento_permitida()` a desliga no release e na produção. Em 2027, um PR liga a chave, e o apply segue a esteira de staging (#717).
+- **Sem impacto no atendimento** (conferido em 14/12):
+  - a task definition do release tem `MARIA_AMBIENTE=release`, então o código não classifica ali;
+  - o log do release não tem evento com `sentimento` nem `AccessDeniedException` desde a promoção;
+  - controle: a mesma consulta acha os eventos `resposta_recebida`.
+- **O drift no push** foi tratado em separado (#728).
+
 ## Pendências operacionais
 
 - **Remover o worktree de captura.** As fixtures de contrato e a caracterização da dupla contagem foram gravadas num worktree destacado de `develop` @ `4e695f2`, registrado no git local de quem fez a captura (`git worktree list`). Ele é removido com `git worktree remove <caminho>` depois que as fixtures estiverem no primeiro commit de `migration` (feito na fundação) e o teste de caracterização (`caracterizacao-tokens-subgrafo.test.ts`, já copiado para fora do worktree) tiver sido traduzido no módulo `subgrafos`.
