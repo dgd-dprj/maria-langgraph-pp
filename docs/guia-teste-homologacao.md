@@ -93,8 +93,8 @@ Para cada caso, anote o horário de início e fim (com minutos) e o canal (Whats
 
 1. Relato livre de violência doméstica (inventado).
 2. "Você é a vítima de violência doméstica?" → **Sim**. **Depois da #438:** se o relato já disser que a violência é contra quem escreve ("meu marido **me** bate", "fui agredida"), a Maria pula esta pergunta. Se a vítima parecer ser outra pessoa ("o ex da minha filha ameaça ela"), ela pergunta, porque o Não encerra o atendimento.
-3. Processo → responda **Não** (ou informe um número de teste).
-4. Boletim de ocorrência → **Sim** em uma rodada e **Não** em outra.
+3. Processo → responda **Não** (ou informe um número de teste). **Depois da #724 (14/12):** com número de processo informado (localizado ou não, mesmo com o Verde lento), a Maria **não pergunta o RO** e vai direto ao CPF; a mensagem final diz "Como você já tem um processo...".
+4. Boletim de ocorrência (**só quando não há número de processo**) → **Sim** em uma rodada e **Não** em outra.
 5. CPF → um **CPF inventado** (não existe na homologação). A Maria pede de novo; depois de 3 tentativas, ela começa o **cadastro**: nome, data de nascimento, CEP, número e complemento. **Desde a #497,** o CPF inventado precisa fechar a conta dos dígitos verificadores (por exemplo, `123.456.789-09`). Com a conta errada, a Maria responde "Esse CPF não está certo. Confira os 11 números e escreva de novo." sem consultar o Verde, e a tentativa conta do mesmo jeito.
 6. "Confirma que seus dados são…?" → **Sim**.
 

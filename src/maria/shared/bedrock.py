@@ -60,18 +60,40 @@ class _CotaComoSdkJs(standard.RetryQuotaChecker):
     sempre, o JS esgota a cota em 50 retentativas, e o botocore em 100: 99 contra
     147 requisições nos embeddings (medido em develop). Throttling vem antes,
     como no `getRetryErrorType` do JS, e custa 5.
+
+    O custo é decidido aqui inteiro, sem depender dos métodos internos do botocore: a 1.44 (#712) tirou o
+    `_is_timeout_error` que esta classe sobrescrevia e passou a cobrar 14 por retentativa; sem isso, as 99
+    requisições viravam 84.
     """
 
-    def _is_timeout_error(self, context: Any) -> bool:
+    _CUSTO_TRANSITORIO = 10
+    _CUSTO_DOS_DEMAIS = 5
+
+    def __init__(self, quota: Any, *args: Any, **kwargs: Any) -> None:
+        super().__init__(quota, *args, **kwargs)
+        self._cota = quota
+
+    def _custo_como_sdk_js(self, context: Any) -> int:
         resposta = context.http_response
         status = None if resposta is None else resposta.status_code
         if status == 429 or context.get_error_code() in _CODIGOS_DE_THROTTLING_DO_SDK_JS:
-            return False
-        return (
+            return self._CUSTO_DOS_DEMAIS
+        if (
             isinstance(context.caught_exception, ErroDeConexaoBotocore)
             or context.get_error_code() in _CODIGOS_TRANSITORIOS_DO_SDK_JS
             or status in _STATUS_TRANSITORIOS_DO_SDK_JS
-        )
+        ):
+            return self._CUSTO_TRANSITORIO
+        return self._CUSTO_DOS_DEMAIS
+
+    def acquire_retry_quota(self, context: Any) -> bool:
+        custo = self._custo_como_sdk_js(context)
+        if self._cota.acquire(custo):
+            # O botocore devolve à cota, no sucesso depois de retentar, o valor guardado aqui.
+            context.request_context["retry_quota_capacity"] = custo
+            return True
+        context.add_retry_metadata(RetryQuotaReached=True)
+        return False
 
 
 @contextmanager

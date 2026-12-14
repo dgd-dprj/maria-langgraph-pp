@@ -39,7 +39,12 @@ jobs:
       run:
         working-directory: ${{ matrix.diretorio }}
     steps:
+      # A rodada diária e a manual comparam a AWS com a staging, que é o que a esteira aplica (#687). Sem o ref,
+      # o agendamento lê a develop, e o que espera a próxima promoção vira drift falso todo dia (em 11/12, a
+      # permissão do projeto sentimento-zdr da #714, que a decisão da #717 deixou para 2027). No push, o próprio commit.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || 'staging' }}
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:

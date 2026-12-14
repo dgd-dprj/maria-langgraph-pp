@@ -32,7 +32,7 @@ dev = [
     # botocore só a lê com o awscrt. Sem ele, toda classificação falha e cai em
     # "não identificado" (#248). Produção usa a role da task do ECS: fica fora
     # da imagem (--no-dev).
-    "botocore[crt]>=1.43.112",
+    "botocore[crt]>=1.44.22",
     "pillow>=10",
 ]
 

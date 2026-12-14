@@ -47,11 +47,14 @@ async def test_verde_lento_nao_segura_a_pergunta_do_ro_e_o_resultado_entra_no_co
     f = Fluxo(obter_vd(), "teste-635-lento")
     await f.iniciar()
     r = await asyncio.wait_for(f.responder("true", "true", NUMERO), timeout=5)
-    assert re.search("Boletim de Ocorrência", texto(r)), "sem handoff e sem esperar o Verde"
+    assert re.search("CPF", texto(r)), "sem handoff, sem esperar o Verde e sem perguntar o RO (#724)"
+    assert "Boletim" not in texto(r)
     assert "statusFinal" not in r
     liberar.set()
-    r = await f.responder("true", "12345678909")
+    r = await f.responder("12345678909")
     assert r["statusFinal"] == "concluido"
+    assert r["tipoEncaminhamento"] == "urgente"
+    assert "Como você já tem um processo" in r["mensagemFinal"]
     assert r["dadosProcesso"]["origem"] == "SEEU"
 
 
@@ -60,7 +63,7 @@ async def test_verde_que_nao_responde_no_prazo_segue_sem_handoff(verde_real: Tra
     f = Fluxo(obter_vd(), "teste-635-nunca")
     await f.iniciar()
     await f.responder("true", "true", NUMERO)
-    r = await f.responder("true", "12345678909")
+    r = await f.responder("12345678909")
     assert r["statusFinal"] == "concluido"
     assert r["dadosProcesso"] == {"encontrado": False}
 
