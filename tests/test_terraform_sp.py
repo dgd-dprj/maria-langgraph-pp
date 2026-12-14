@@ -32,6 +32,21 @@ def test_so_o_environment_release_liga_os_fluxos_em_teste() -> None:
     assert expressao.group(1).strip() == 'var.environment == "release" ? "release" : "producao"'
 
 
+def test_a_permissao_do_projeto_sentimento_fica_desligada_por_padrao() -> None:
+    """#729: a análise de sentimento fica só na develop até 2027 (#717); a promoção não pode criar a permissão."""
+    variaveis = _texto("variables.tf")
+    bloco = re.search(r'variable "sentimento_zdr_ativo"\s*\{(.*?)\n\}', variaveis, re.S)
+    assert bloco is not None
+    assert re.search(r"type\s*=\s*bool", bloco.group(1)) and re.search(r"default\s*=\s*false", bloco.group(1))
+    iam = _texto("iam.tf")
+    recurso = re.search(r'resource "aws_iam_role_policy" "task_projeto_sentimento"\s*\{(.*?)\n\}', iam, re.S)
+    assert recurso is not None
+    assert re.search(r"count\s*=\s*var\.sentimento_zdr_ativo \? 1 : 0", recurso.group(1))
+    # Ninguém mais aponta para o recurso sem índice (com count, seria erro no plan).
+    todos = "".join(p.read_text(encoding="utf-8") for p in SP.glob("*.tf"))
+    assert "aws_iam_role_policy.task_projeto_sentimento." not in todos
+
+
 def test_a_task_pode_chamar_o_qwen_e_a_volta_atras_para_o_ministral_14b() -> None:
     variaveis = _texto("variables.tf")
     bloco = re.search(r'variable "bedrock_model_arns"\s*\{(.*?)\n\}', variaveis, re.S)

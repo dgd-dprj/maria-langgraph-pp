@@ -49,6 +49,8 @@ resource "aws_iam_role_policy" "task" {
 # #714: o classificador de sentimento chama o Bedrock pelo projeto com retenção zero (#712), e a chamada por projeto
 # exige InvokeModel também no ARN do projeto. Política separada e só no release: não muda a app-permissions, que a
 # produção compartilha (prod.tf). A produção ganha a dela quando a #699 liberar a análise de sentimento lá.
+# #729: desligada por padrão (`sentimento_zdr_ativo`). A análise de sentimento fica só na develop até 2027 (#717), e a
+# esteira promove a develop inteira: sem a chave, a promoção de 14/12 levou a permissão para a staging e a main.
 data "aws_iam_policy_document" "projeto_sentimento" {
   statement {
     sid     = "InvocarPeloProjetoComRetencaoZero"
@@ -60,6 +62,7 @@ data "aws_iam_policy_document" "projeto_sentimento" {
 }
 
 resource "aws_iam_role_policy" "task_projeto_sentimento" {
+  count  = var.sentimento_zdr_ativo ? 1 : 0
   name   = "invocar-projeto-sentimento"
   role   = aws_iam_role.task.id
   policy = data.aws_iam_policy_document.projeto_sentimento.json
