@@ -94,7 +94,8 @@ async def test_processo_nao_encontrado_nao_quer_tentar_segue_sem_handoff_issue_7
     await f.iniciar()
     await f.responder("true", "true", "000000000")
     r = await f.responder("Não")
-    assert re.search("Boletim de Ocorrência", texto(r)), "deveria seguir o fluxo, não travar nem dar handoff"
+    assert re.search("CPF", texto(r)), "deveria seguir o fluxo sem perguntar o RO (#724), sem travar nem dar handoff"
+    assert "Boletim" not in texto(r)
     assert r.get("statusFinal") is None
     assert r["dadosProcesso"]["encontrado"] is False
 
@@ -110,7 +111,8 @@ async def test_esgota_3_tentativas_de_processo_segue_sem_handoff_issue_75() -> N
     assert re.search("tentativa 2 de 3", texto(t2))
     await f.responder("Sim")
     r = await f.responder("000000000")
-    assert re.search("Boletim de Ocorrência", texto(r))
+    assert re.search("CPF", texto(r)), "número informado mesmo sem localizar: sem pergunta do RO (#724)"
+    assert "Boletim" not in texto(r)
     assert r.get("statusFinal") is None
 
 

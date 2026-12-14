@@ -138,3 +138,38 @@ async def test_prazo_estourado_vira_none(monkeypatch: pytest.MonkeyPatch) -> Non
 
     monkeypatch.setattr(sentimento, "_chamar", devagar)
     assert await classificar_mensagem("oi") is None
+
+
+class _ClienteFalso:
+    """Guarda os argumentos do `converse`, sem rede nem custo."""
+
+    def __init__(self) -> None:
+        self.argumentos: dict[str, Any] = {}
+
+    def converse(self, **argumentos: Any) -> dict[str, Any]:
+        self.argumentos = argumentos
+        return _resposta_do_modelo("neutra 3 0")
+
+
+def test_chamar_vai_pelo_projeto_com_retencao_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SENTIMENTO_PROJETO_BEDROCK", raising=False)
+    cliente = _ClienteFalso()
+    monkeypatch.setattr(sentimento, "_obter_cliente", lambda: cliente)
+    sentimento._chamar("texto", "modelo-de-teste")
+    assert cliente.argumentos["projectIdentifier"] == sentimento.PROJETO_COM_RETENCAO_ZERO
+
+
+def test_variavel_troca_o_projeto(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SENTIMENTO_PROJETO_BEDROCK", " proj_outro ")
+    cliente = _ClienteFalso()
+    monkeypatch.setattr(sentimento, "_obter_cliente", lambda: cliente)
+    sentimento._chamar("texto", "modelo-de-teste")
+    assert cliente.argumentos["projectIdentifier"] == "proj_outro"
+
+
+def test_variavel_vazia_vai_pelo_projeto_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SENTIMENTO_PROJETO_BEDROCK", "")
+    cliente = _ClienteFalso()
+    monkeypatch.setattr(sentimento, "_obter_cliente", lambda: cliente)
+    sentimento._chamar("texto", "modelo-de-teste")
+    assert "projectIdentifier" not in cliente.argumentos

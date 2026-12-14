@@ -220,6 +220,10 @@ async def _talvez_conduzir(
     candidatos: list[CandidatoOrquestrador] = resultado.get("candidatosRestantes") or []
     tentativa = state.get("conducaoTentativa") or 0
     ultimas = state.get("conducaoUltimas") or {}
+    # QA de 09/12: no relato vago, a IA às vezes devolve só "outros" da Tykhe em vez de nada, e a condução era pulada.
+    # "Outros" sozinho conta como "não achou o assunto"; depois do menu, segue para "outros", como antes.
+    if candidatos and all(c["id"] == _fila.ID_OUTROS for c in candidatos) and not state.get("conducaoMenu"):
+        candidatos = []
     if not candidatos:
         if state.get("conducaoMenu"):
             return resultado  # nem o menu resolveu: "outros", como antes

@@ -1,6 +1,6 @@
 """Fluxo de violência doméstica (develop: `fluxos/violenciaDomestica/graph.ts`).
 
-Perguntas: é vítima, processo (até 3 tentativas), Boletim de Ocorrência. Depois
+Perguntas: é vítima, processo (até 3 tentativas), Boletim de Ocorrência (só sem número de processo, #724). Depois
 identifica a pessoa (subgrafo `identificar_assistido`) e, vindo do orquestrador,
 cadastra quem não foi encontrado (`cadastro_pessoa`). Com a pessoa, consulta
 CEP, plantão e órgãos e cria o encaminhamento real no Verde.
@@ -159,7 +159,8 @@ async def pedir_numero_processo(state: ViolenciaDomesticaState) -> Atualizacao:
 # #635: a consulta de processo no Verde leva de 7 a 9 s (produção SP, 2026-12-02 a 12-04) e, quando o Verde está lento,
 # passa de 30 s; a Tykhe desiste de uma resposta em cerca de 11 s e encaminha a pessoa ao humano. A consulta roda como
 # tarefa: se terminar em `PRAZO_INICIAL_PROCESSO_S`, o fluxo segue como antes (com as 3 tentativas); se não, a Maria já
-# pergunta o RO e o resultado só é esperado no `concluir`. O processo é opcional neste fluxo. A tarefa fica em memória,
+# segue para o CPF (sem perguntar o RO, #724) e o resultado só é esperado no
+# `concluir`. O processo é opcional neste fluxo. A tarefa fica em memória,
 # por conversa; se ela se perdeu (reinício), o `concluir` consulta na hora.
 PRAZO_INICIAL_PROCESSO_S = 6.0
 PRAZO_ESPERA_PROCESSO_S = 20.0
@@ -224,14 +225,13 @@ async def _resultado_da_consulta_pendente(state: ViolenciaDomesticaState) -> Dad
 
 
 def depois_de_consultar_processo(state: ViolenciaDomesticaState) -> str:
-    # Consulta ainda em andamento (#635): segue para o RO sem esperar.
+    # #706 e #724 (pedido do Felipe, CRC DPRJ): com número de processo informado a Maria não pergunta o RO. Vale para
+    # processo localizado, consulta ainda em andamento (#635) e processo não localizado depois de 3 tentativas.
     if _js.verdadeiro(state.get("consultaProcessoPendente")):
-        return "temRO"
-    # #706 (pedido do Felipe, CRC DPRJ, 2026-12-09): processo localizado já direciona ao órgão, sem perguntar o RO.
+        return "processoInformado"
     if _js.verdadeiro(_js.opt(_ler(state, "dadosProcesso"), "encontrado")):
-        return "processoLocalizado"
-    # Processo é opcional: depois de 3 tentativas, segue para o RO mesmo assim.
-    return "temRO" if _js.coalesce(state.get("tentativasProcesso"), 0) >= 3 else "tentarNovamente"
+        return "processoInformado"
+    return "processoInformado" if _js.coalesce(state.get("tentativasProcesso"), 0) >= 3 else "tentarNovamente"
 
 
 async def preparar_pergunta_tentar_novamente_processo(state: ViolenciaDomesticaState) -> Atualizacao:
@@ -252,13 +252,14 @@ async def pergunta_tentar_novamente_processo(state: ViolenciaDomesticaState) -> 
 
 
 def depois_de_pergunta_tentar_processo(state: ViolenciaDomesticaState) -> str:
+    # #724: desistir de tentar de novo não apaga o número informado; segue sem perguntar o RO.
     if not _js.verdadeiro(_ler(state, "querTentarNovamenteProcesso")):
-        return "temRO"
+        return "processoInformado"
     return "consultarProcesso" if _js.verdadeiro(_ler(state, "digitouProcessoDireto")) else "pedirNumeroProcesso"
 
 
-async def processo_localizado(state: ViolenciaDomesticaState) -> Atualizacao:
-    """#706: processo localizado vale como RO (órgão competente e encaminhamento urgente), sem perguntar."""
+async def processo_informado(state: ViolenciaDomesticaState) -> Atualizacao:
+    """#706/#724: número de processo informado vale como RO (órgão competente e encaminhamento urgente), sem perguntar."""
     return {"temRegistroOcorrencia": True, "registroPorProcesso": True}
 
 
@@ -478,7 +479,7 @@ _construtor.add_node("prepararPerguntaTentarNovamenteProcesso", preparar_pergunt
 _construtor.add_node("perguntaTentarNovamenteProcesso", pergunta_tentar_novamente_processo)
 _construtor.add_node("prepararPerguntaTemRO", preparar_pergunta_tem_ro)
 _construtor.add_node("pedirTemRO", pedir_tem_ro)
-_construtor.add_node("processoLocalizado", processo_localizado)
+_construtor.add_node("processoInformado", processo_informado)
 _construtor.add_node("identificarAssistido", subgrafo_identificar_assistido)
 _construtor.add_node("cadastroPessoa", subgrafo_cadastro_pessoa)
 _construtor.add_node("falhaCadastro", falha_cadastro)
@@ -513,18 +514,18 @@ _construtor.add_edge("pedirNumeroProcesso", "consultarProcesso")
 _construtor.add_conditional_edges(
     "consultarProcesso",
     depois_de_consultar_processo,
-    {
-        "temRO": "prepararPerguntaTemRO",
-        "processoLocalizado": "processoLocalizado",
-        "tentarNovamente": "prepararPerguntaTentarNovamenteProcesso",
-    },
+    {"processoInformado": "processoInformado", "tentarNovamente": "prepararPerguntaTentarNovamenteProcesso"},
 )
-_construtor.add_edge("processoLocalizado", "identificarAssistido")
+_construtor.add_edge("processoInformado", "identificarAssistido")
 _construtor.add_edge("prepararPerguntaTentarNovamenteProcesso", "perguntaTentarNovamenteProcesso")
 _construtor.add_conditional_edges(
     "perguntaTentarNovamenteProcesso",
     depois_de_pergunta_tentar_processo,
-    {"pedirNumeroProcesso": "prepararPerguntaNumeroProcesso", "temRO": "prepararPerguntaTemRO", "consultarProcesso": "consultarProcesso"},
+    {
+        "pedirNumeroProcesso": "prepararPerguntaNumeroProcesso",
+        "processoInformado": "processoInformado",
+        "consultarProcesso": "consultarProcesso",
+    },
 )
 _construtor.add_edge("prepararPerguntaTemRO", "pedirTemRO")
 _construtor.add_edge("pedirTemRO", "identificarAssistido")
