@@ -137,6 +137,39 @@ class ArmazenamentoVetorial:
             ).fetchall()
         return [dict(linha) for linha in linhas]
 
+    def buscar_lexical(
+        self,
+        embedding: Sequence[float],
+        termos: Sequence[str],
+        limite: int = 15,
+    ) -> list[dict[str, Any]]:
+        """Busca trechos por ocorrência lexical (sem acento) ordenada por cobertura de termos e proximidade."""
+        termos_limpos = [termo.strip() for termo in termos if termo.strip()]
+        if not termos_limpos:
+            return []
+        vetor = "[" + ",".join(str(float(valor)) for valor in embedding) + "]"
+        padroes = [f"%{termo}%" for termo in termos_limpos]
+        soma_hits = " + ".join(
+            "(CASE WHEN translate(lower(conteudo), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc') LIKE %s THEN 1 ELSE 0 END)"
+            for _ in padroes
+        )
+        condicao_ou = " OR ".join(
+            "translate(lower(conteudo), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc') LIKE %s" for _ in padroes
+        )
+        sql = f"""
+            SELECT id, conteudo, fonte, endpoint, metodo, assunto,
+                   1 - (embedding <=> %s::vector) AS similaridade,
+                   ({soma_hits}) AS hits_lexicais
+            FROM rag_documentos_swagger
+            WHERE {condicao_ou}
+            ORDER BY hits_lexicais DESC, embedding <=> %s::vector
+            LIMIT %s
+        """
+        parametros: list[Any] = [vetor, *padroes, *padroes, vetor, limite]
+        with self._pool.connection() as conexao:
+            linhas = conexao.execute(sql, parametros).fetchall()
+        return [dict(linha) for linha in linhas]
+
     def hashes_catalogo_existentes(self) -> dict[str, str]:
         with self._pool.connection() as conexao:
             linhas = conexao.execute("SELECT id, hash_conteudo FROM rag_catalogo_orquestrador").fetchall()

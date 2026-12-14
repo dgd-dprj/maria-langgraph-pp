@@ -65,6 +65,28 @@ def _eh_recusa_duvida(texto: str) -> bool:
     return normalizado.startswith("não sei responder isso")
 
 
+_PEDIDOS_SAIR_CONVERSA = (
+    "sair da conversa",
+    "sair dessa conversa",
+    "cancelar e sair",
+    "sair do atendimento",
+    "encerrar a conversa",
+    "sair do chat",
+    "#sair",
+)
+
+
+def _falha_validacao_deterministica_duvida(pergunta: str, resposta: str) -> bool:
+    """Detecta respostas que confundem encerrar uma etapa documental com sair da conversa."""
+    pergunta_norm = " ".join(pergunta.casefold().split())
+    if not any(termo in pergunta_norm for termo in _PEDIDOS_SAIR_CONVERSA):
+        return False
+    resposta_norm = " ".join(resposta.casefold().split())
+    if "#sair" in resposta_norm:
+        return False
+    return "não tenho, encerrar" in resposta_norm or ("não tenho" in resposta_norm and "encerrar" in resposta_norm)
+
+
 def _interpretar_veredito_conferencia(texto_conferencia: str) -> bool:
     linhas = [linha.strip() for linha in texto_conferencia.splitlines() if linha.strip()]
     for linha in linhas:
@@ -79,6 +101,37 @@ def _interpretar_veredito_conferencia(texto_conferencia: str) -> bool:
     if "VEREDITO: APROVAR" in superior_total and "VEREDITO: RECUSAR" not in superior_total:
         return True
     return False
+
+
+def _resposta_recusa_pos_agente_1(
+    *,
+    motivo_recusa: str,
+    inicio: float,
+    dados_a1: dict[str, Any],
+    in_a1: int,
+    out_a1: int,
+    fontes_formatadas: list[dict[str, Any]],
+    similaridade_topo: float,
+) -> dict[str, Any]:
+    return {
+        "modo": "duvidas",
+        "resposta": RECUSA_PADRAO_DUVIDAS,
+        "explicacao": RECUSA_PADRAO_DUVIDAS,
+        "acao": "recusou",
+        "respondeu": False,
+        "recusou": True,
+        "motivo_recusa": motivo_recusa,
+        "tempo_s": round(time.perf_counter() - inicio, 4),
+        "tokens_entrada": in_a1,
+        "tokens_saida": out_a1,
+        "trechos_usados": fontes_formatadas,
+        "fontes": fontes_formatadas,
+        "similaridade": similaridade_topo,
+        "chamadas": {
+            "agente_respondedor": dados_a1,
+            "agente_conferidor": None,
+        },
+    }
 
 
 class ExplicadorVerde:
@@ -268,26 +321,27 @@ class ExplicadorVerde:
 
         # Se o primeiro agente já recusou, garante a frase padrão exata.
         if _eh_recusa_duvida(resposta_a1):
-            tempo_total = round(time.perf_counter() - inicio, 4)
-            return {
-                "modo": "duvidas",
-                "resposta": RECUSA_PADRAO_DUVIDAS,
-                "explicacao": RECUSA_PADRAO_DUVIDAS,
-                "acao": "recusou",
-                "respondeu": False,
-                "recusou": True,
-                "motivo_recusa": "agente_respondedor",
-                "tempo_s": tempo_total,
-                "tokens_entrada": in_a1,
-                "tokens_saida": out_a1,
-                "trechos_usados": fontes_formatadas,
-                "fontes": fontes_formatadas,
-                "similaridade": similaridade_topo,
-                "chamadas": {
-                    "agente_respondedor": dados_a1,
-                    "agente_conferidor": None,
-                },
-            }
+            return _resposta_recusa_pos_agente_1(
+                motivo_recusa="agente_respondedor",
+                inicio=inicio,
+                dados_a1=dados_a1,
+                in_a1=in_a1,
+                out_a1=out_a1,
+                fontes_formatadas=fontes_formatadas,
+                similaridade_topo=similaridade_topo,
+            )
+
+        # Validação determinística para pedidos de sair da conversa respondidos apenas com opção de etapa.
+        if _falha_validacao_deterministica_duvida(consulta, resposta_a1):
+            return _resposta_recusa_pos_agente_1(
+                motivo_recusa="validacao_deterministica",
+                inicio=inicio,
+                dados_a1=dados_a1,
+                in_a1=in_a1,
+                out_a1=out_a1,
+                fontes_formatadas=fontes_formatadas,
+                similaridade_topo=similaridade_topo,
+            )
 
         # Segundo agente confere se cada afirmação da resposta está nos trechos.
         dados_a2 = self.conferir_resposta(
