@@ -51,6 +51,7 @@ from maria.integracoes.verde import (
 from maria.integracoes.verde import consultar_cep as consultar_cep_verde
 from maria.integracoes.verde import consultar_processo as consultar_processo_verde
 from maria.shared import _js
+from maria.shared.andamento_processo import montar_texto_andamento
 from maria.shared.contexto import contexto_atual
 from maria.shared.logger import logger
 from maria.shared.respostas import resposta_eh_sim
@@ -260,7 +261,11 @@ def depois_de_pergunta_tentar_processo(state: ViolenciaDomesticaState) -> str:
 
 async def processo_informado(state: ViolenciaDomesticaState) -> Atualizacao:
     """#706/#724: número de processo informado vale como RO (órgão competente e encaminhamento urgente), sem perguntar."""
-    return {"temRegistroOcorrencia": True, "registroPorProcesso": True}
+    return {
+        "temRegistroOcorrencia": True,
+        "registroPorProcesso": True,
+        "andamentoProcesso": montar_texto_andamento(state.get("dadosProcesso")),
+    }
 
 
 async def preparar_pergunta_tem_ro(state: ViolenciaDomesticaState) -> Atualizacao:
@@ -458,6 +463,12 @@ async def concluir(state: ViolenciaDomesticaState) -> Atualizacao:
         if _js.verdadeiro(orgao)
         else MENSAGEM_SEM_ORGAO_DISPONIVEL
     )
+    # #733: o andamento sai logo depois do número do processo, junto da pergunta seguinte (`pedir_cpf`). Se nenhuma pergunta
+    # saiu (CPF vindo da Tykhe) ou a consulta ainda estava em segundo plano, entra aqui, antes do encaminhamento.
+    if not _js.verdadeiro(state.get("andamentoMostrado")):
+        andamento = montar_texto_andamento(processo.get("dadosProcesso", state.get("dadosProcesso")))
+        if andamento:
+            mensagem = f"{andamento}\n\n{mensagem}"
     return {
         **processo,
         "statusFinal": "concluido",

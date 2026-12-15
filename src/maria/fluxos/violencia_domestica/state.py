@@ -39,6 +39,9 @@ class ViolenciaDomesticaState(TypedDict, total=False):
     temRegistroOcorrencia: bool | None
     # #706: o RO não foi perguntado; o processo localizado o substitui.
     registroPorProcesso: bool | None
+    # #733: andamento do processo, mostrado junto da pergunta seguinte ao número (uma vez); `andamentoMostrado` evita repetir.
+    andamentoProcesso: str | None
+    andamentoMostrado: bool | None
     cpf: str | None
     dadosPessoa: DadosPessoa | None
     tentativasCpf: int | None

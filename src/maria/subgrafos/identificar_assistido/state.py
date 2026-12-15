@@ -24,6 +24,9 @@ class IdentificarAssistidoState(TypedDict, total=False):
     # têm este canal, então ele não sai do subgrafo nem chega à resposta HTTP.
     cpfDaTykhe: bool
     viaOrquestrador: bool | None
+    # #733: andamento do processo, mostrado junto da pergunta seguinte ao número (uma vez); `andamentoMostrado` evita repetir.
+    andamentoProcesso: str | None
+    andamentoMostrado: bool | None
     perguntaAtualTexto: str | None
     perguntaAtualViaIA: bool
     perguntaAtualTokensTotal: int | None
