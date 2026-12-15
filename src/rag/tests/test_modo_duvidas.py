@@ -286,7 +286,55 @@ class TestModoDuvidasECoexistenciaVerde(unittest.TestCase):
         self.assertIn("ocr1", ids)
         self.assertIn("b1", ids)
         ocr_item = next(item for item in resultado if item["id"] == "ocr1")
-        self.assertGreaterEqual(ocr_item["similaridade"], 0.26)
+        self.assertEqual(ocr_item["similaridade"], 0.18)
+        self.assertTrue(ocr_item["achou_por_palavra"])
+        b1_item = next(item for item in resultado if item["id"] == "b1")
+        self.assertFalse(b1_item["achou_por_palavra"])
+
+    def test_achou_por_palavra_permite_responder_preservando_similaridade_real(self) -> None:
+        trecho_lexical = {
+            **_trecho_exemplo(similaridade=0.18),
+            "achou_por_palavra": True,
+        }
+        explicador, _, _ = self._criar_explicador(
+            [trecho_lexical],
+            [
+                _MensagemFalsa("A sessão de conciliação on-line é gratuita.", input_tokens=400, output_tokens=15),
+                _MensagemFalsa("VEREDITO: APROVAR\nMOTIVO: Consta no trecho.", input_tokens=480, output_tokens=14),
+            ],
+        )
+
+        resultado = explicador.responder_duvida("Precisa pagar para participar da conciliação?")
+
+        self.assertEqual(resultado["acao"], "respondeu")
+        self.assertEqual(resultado["similaridade"], 0.18)
+        self.assertEqual(resultado["fontes"][0]["similaridade"], 0.18)
+        self.assertTrue(resultado["fontes"][0]["achou_por_palavra"])
+
+    def test_modo_verde_aceita_trecho_achado_por_palavra_preservando_similaridade_real(self) -> None:
+        trecho_verde = {
+            "id": "get-integra-cep-trecho-1",
+            "conteudo": "Endpoint: GET /integra/cep/{codigoCep}\nResposta HTTP 400: CEP inválido.",
+            "fonte": "swagger.json",
+            "endpoint": "/integra/cep/{codigoCep}",
+            "metodo": "GET",
+            "assunto": "CEP",
+            "similaridade": 0.19,
+            "achou_por_palavra": True,
+        }
+        explicador, _, _ = self._criar_explicador(
+            [trecho_verde],
+            [
+                _MensagemFalsa("O CEP informado foi recusado pela validação do sistema Verde.", input_tokens=300, output_tokens=16),
+            ],
+        )
+
+        resultado = explicador.explicar_verde("CEP inválido", endpoint="/integra/cep/{codigoCep}", metodo="GET", status_http=400)
+
+        self.assertEqual(resultado["acao"], "respondeu")
+        self.assertEqual(resultado["similaridade"], 0.19)
+        self.assertEqual(resultado["fontes"][0]["similaridade"], 0.19)
+        self.assertTrue(resultado["fontes"][0]["achou_por_palavra"])
 
 
 if __name__ == "__main__":

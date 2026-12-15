@@ -40,6 +40,11 @@ def _extrair_texto_e_tokens(resposta: Any) -> tuple[str, int, int]:
     return texto, tokens_entrada, tokens_saida
 
 
+def _trecho_relevante(fonte: dict[str, Any], limiar_similaridade: float) -> bool:
+    """Aceita trechos acima do limiar vetorial ou recuperados por critério lexical explícito."""
+    return float(fonte["similaridade"]) >= limiar_similaridade or bool(fonte.get("achou_por_palavra", False))
+
+
 def _formatar_fontes(fontes_relevantes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         {
@@ -49,6 +54,7 @@ def _formatar_fontes(fontes_relevantes: list[dict[str, Any]]) -> list[dict[str, 
             "metodo": fonte["metodo"],
             "assunto": fonte["assunto"],
             "similaridade": round(float(fonte["similaridade"]), 4),
+            "achou_por_palavra": bool(fonte.get("achou_por_palavra", False)),
         }
         for fonte in fontes_relevantes
     ]
@@ -77,7 +83,7 @@ _PEDIDOS_SAIR_CONVERSA = (
 
 
 def _falha_validacao_deterministica_duvida(pergunta: str, resposta: str) -> bool:
-    """Detecta respostas que confundem encerrar uma etapa documental com sair da conversa."""
+    """Regra específica para o caso Q10 (#716): detecta quando a resposta confunde encerrar etapa documental com sair da conversa."""
     pergunta_norm = " ".join(pergunta.casefold().split())
     if not any(termo in pergunta_norm for termo in _PEDIDOS_SAIR_CONVERSA):
         return False
@@ -202,7 +208,7 @@ class ExplicadorVerde:
         inicio = time.perf_counter()
         consulta = criar_documento_de_mensagem(mensagem, endpoint, metodo, status_http)
         fontes = self.recuperador.buscar(consulta, limite=3)
-        fontes_relevantes = [fonte for fonte in fontes if float(fonte["similaridade"]) >= self.limiar_similaridade]
+        fontes_relevantes = [fonte for fonte in fontes if _trecho_relevante(fonte, self.limiar_similaridade)]
         if not fontes_relevantes:
             tempo_s = round(time.perf_counter() - inicio, 4)
             return {
@@ -274,7 +280,7 @@ class ExplicadorVerde:
         inicio = time.perf_counter()
         consulta = pergunta.strip()
         fontes = self.recuperador.buscar(consulta, limite=3)
-        fontes_relevantes = [fonte for fonte in fontes if float(fonte["similaridade"]) >= self.limiar_similaridade]
+        fontes_relevantes = [fonte for fonte in fontes if _trecho_relevante(fonte, self.limiar_similaridade)]
         fontes_formatadas = _formatar_fontes(fontes_relevantes)
 
         if not fontes_relevantes:

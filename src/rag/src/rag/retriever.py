@@ -97,19 +97,26 @@ def _fundir_e_diversificar(
 
     for pos, item in enumerate(vetoriais, start=1):
         tid = str(item["id"])
-        itens[tid] = dict(item)
+        copia = dict(item)
+        copia.setdefault("achou_por_palavra", False)
+        itens[tid] = copia
         scores[tid] = scores.get(tid, 0.0) + (1.0 / (k_rrf + pos))
 
     for pos, item in enumerate(lexicais, start=1):
         tid = str(item["id"])
         copia = dict(item)
         hits = int(copia.pop("hits_lexicais", 0) or 0)
-        if hits >= 2 and float(copia.get("similaridade", 0.0)) < 0.26:
-            copia["similaridade"] = 0.26
+        # Mantemos a similaridade vetorial real para resultado e log; trechos com >= 2 termos
+        # em comum recebem `achou_por_palavra=True` para passar pelo critério de relevância
+        # sem fabricar um valor de similaridade.
+        achou_por_palavra = hits >= 2
+        copia["achou_por_palavra"] = achou_por_palavra
         if tid not in itens:
             itens[tid] = copia
-        elif float(copia.get("similaridade", 0.0)) > float(itens[tid].get("similaridade", 0.0)):
-            itens[tid]["similaridade"] = copia["similaridade"]
+        else:
+            itens[tid]["achou_por_palavra"] = bool(itens[tid].get("achou_por_palavra", False)) or achou_por_palavra
+            if float(copia.get("similaridade", 0.0)) > float(itens[tid].get("similaridade", 0.0)):
+                itens[tid]["similaridade"] = copia["similaridade"]
         cobertura = (hits / total_termos) if total_termos > 0 else 0.0
         bonus_cobertura = cobertura * 0.025 if hits >= 4 and cobertura >= 0.55 else 0.0
         scores[tid] = scores.get(tid, 0.0) + (0.9 / (k_rrf + pos)) + bonus_cobertura
@@ -261,8 +268,6 @@ class RecuperadorVerde:
         vetoriais = self.armazenamento.buscar(vetor, limite=janela)
         termos = _extrair_termos_busca(consulta)
         lexicais = self.armazenamento.buscar_lexical(vetor, termos, limite=janela) if termos else []
-        if not lexicais:
-            return _fundir_e_diversificar(vetoriais, [], limite=limite, total_termos=len(termos))
         return _fundir_e_diversificar(vetoriais, lexicais, limite=limite, total_termos=len(termos))
 
 
