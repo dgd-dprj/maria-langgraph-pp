@@ -32,9 +32,7 @@ from langgraph.types import interrupt
 
 from maria.fluxos._fabrica import FabricaGrafo, GrafoCompilado
 from maria.fluxos.pessoa_presa.api import (
-    MENSAGEM_CONCLUIDO,
     MENSAGEM_FALHA_CADASTRO,
-    MENSAGEM_HANDOFF,
     MENSAGEM_HANDOFF_ORIGEM_NAO_SUPORTADA,
     MENSAGEM_HANDOFF_PROCESSO_NAO_LOCALIZADO,
     MENSAGEM_HANDOFF_SEM_NUMERO_PROCESSO,
@@ -438,6 +436,9 @@ async def pedir_numero_processo(state: PessoaPresaState) -> Atualizacao:
 # RG, e o resultado só é esperado no `concluir`, que é onde ele é usado. A tarefa fica em memória, por conversa; se ela
 # se perdeu (a conversa continuou em outro processo, ou houve reinício), o `concluir` consulta na hora, como antes.
 PRAZO_ESPERA_PROCESSO_S = 20.0
+# #735: o andamento do processo aparece junto da pergunta do RG, logo depois do número. Espera a consulta só este tanto
+# (#635: Verde lento não trava a conversa); se não terminou, a Maria pergunta o RG sem o andamento, como antes.
+PRAZO_ANDAMENTO_S = 6.0
 RETENCAO_CONSULTA_PROCESSO_S = 600.0
 _ResultadoProcesso = tuple[Any, int | None]
 _consultas_processo: dict[str, tuple[asyncio.Task[_ResultadoProcesso], float]] = {}
@@ -466,11 +467,21 @@ async def consultar_processo(state: PessoaPresaState) -> Atualizacao:
     if not isinstance(chat_id, str):
         # Sem conversa identificada (não acontece pela API): consulta na hora, como antes.
         dados, status = await consultar_processo_verde(_js.coalesce(state.get("numeroProcesso"), ""))
-        return {"dadosProcesso": dados, "statusConsultaProcesso": status}
+        return {"dadosProcesso": dados, "statusConsultaProcesso": status, **_campo_andamento(dados)}
     _esquecer_consultas_antigas()
     tarefa = asyncio.create_task(_consultar_processo_sem_lancar(_js.coalesce(state.get("numeroProcesso"), "")))
     _consultas_processo[chat_id] = (tarefa, time.monotonic())
+    # #735: espera pouco; a tarefa continua em segundo plano (o `asyncio.wait` não a cancela) e o `concluir` a usa.
+    terminadas, _ = await asyncio.wait({tarefa}, timeout=PRAZO_ANDAMENTO_S)
+    if tarefa in terminadas:
+        return _campo_andamento(tarefa.result()[0])
     return {}
+
+
+def _campo_andamento(dados: Any) -> Atualizacao:
+    """#735: o texto do andamento (sem dado pessoal em log: só vai para a pergunta seguinte). Vazio se não há o que mostrar."""
+    andamento = montar_texto_andamento(dados)
+    return {"andamentoProcesso": andamento} if andamento else {}
 
 
 async def _resultado_da_consulta_de_processo(state: PessoaPresaState) -> _ResultadoProcesso:
@@ -497,7 +508,13 @@ async def _resultado_da_consulta_de_processo(state: PessoaPresaState) -> _Result
 async def preparar_pergunta_rg(state: PessoaPresaState) -> Atualizacao:
     if rg_veio_da_extracao(state):
         return {}
-    return dict(await preparar_pergunta("rg", TEXTO_RG))
+    preparada = dict(await preparar_pergunta("rg", TEXTO_RG))
+    andamento = state.get("andamentoProcesso")
+    if andamento:
+        # #735: o andamento do processo vai antes da pergunta do RG, uma vez só (limpa o campo).
+        preparada["perguntaAtualTexto"] = f"{andamento}\n\n{_js.coalesce(preparada.get('perguntaAtualTexto'), TEXTO_RG)}"
+        preparada["andamentoProcesso"] = None
+    return preparada
 
 
 async def pedir_rg(state: PessoaPresaState) -> Atualizacao:
@@ -718,14 +735,6 @@ async def processo_e_do_rg(state: PessoaPresaState) -> bool:
     return False
 
 
-def _com_andamento(state: PessoaPresaState, mensagem: str) -> Atualizacao:
-    """#735: o andamento do processo antes da mensagem final. Só chega aqui com o processo do Verde (origem suportada) e
-    já conferido com o RG (#558), para nunca mostrar o processo de outra pessoa. Sem movimentos ou sem processo
-    localizado, devolve vazio: a mensagem fica a do `FluxoConfig`, como antes."""
-    andamento = montar_texto_andamento(_ler(state, "dadosProcesso"))
-    return {"mensagemFinal": f"{andamento}\n\n{mensagem}"} if andamento else {}
-
-
 async def concluir(state: PessoaPresaState) -> Atualizacao:
     if state.get("temProcesso") is False:
         return {
@@ -774,13 +783,8 @@ async def concluir(state: PessoaPresaState) -> Atualizacao:
         return {**gravar, "statusFinal": "handoff_humano", "motivoHandoff": "processo_nao_vinculado_ao_rg"}
     if not dados_apenado_atendidos(state):
         # Sem mensagemFinal: a rota usa a mensagemHandoff do FluxoConfig.
-        return {
-            **gravar,
-            "statusFinal": "handoff_humano",
-            "motivoHandoff": "dados_pessoa_nao_atendidos",
-            **_com_andamento(state, MENSAGEM_HANDOFF),
-        }
-    return {**gravar, "statusFinal": "concluido", **_com_andamento(state, MENSAGEM_CONCLUIDO)}
+        return {**gravar, "statusFinal": "handoff_humano", "motivoHandoff": "dados_pessoa_nao_atendidos"}
+    return {**gravar, "statusFinal": "concluido"}
 
 
 async def nao_confirmado(state: PessoaPresaState) -> Atualizacao:

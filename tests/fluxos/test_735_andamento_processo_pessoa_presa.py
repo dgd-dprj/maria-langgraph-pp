@@ -1,19 +1,20 @@
-"""#735: na pessoa presa, a mensagem final mostra o andamento do processo (mesmo texto da #733).
+"""#735: na pessoa presa, o andamento do processo (texto da #733) vem logo depois do número, junto da pergunta do RG.
 
 Só dados fictícios; Verde falso; checkpointer em memória.
 """
 
 from __future__ import annotations
 
+import asyncio
+import re
 from typing import Any
 
 import httpx
 import pytest
 
 from maria.fluxos.pessoa_presa import graph as grafo_pp
-from maria.fluxos.pessoa_presa.api import MENSAGEM_CONCLUIDO, MENSAGEM_HANDOFF
 from maria.fluxos.pessoa_presa.graph import obter_grafo as obter_pp
-from tests.fluxos.conftest import Fluxo
+from tests.fluxos.conftest import Fluxo, texto
 from tests.fluxos.test_spec_fluxos import APENADO, _rotas_pp
 from tests.integracoes.conftest import TransporteFalso
 
@@ -50,47 +51,56 @@ def _verde(verde: TransporteFalso, processo: dict[str, object], apenado: dict[st
     verde.tratador = responder
 
 
-async def _percorrer(chat: str) -> dict[str, Any]:
+async def _ate_o_rg(chat: str) -> dict[str, Any]:
     f = Fluxo(obter_pp(), chat)
     await f.iniciar()
-    return await f.responder("true", NUMERO, "11111111111", "true", "amigo")
+    return await f.responder("true", NUMERO)
 
 
-async def test_concluido_traz_o_andamento_antes_da_mensagem_de_hoje(verde_real: TransporteFalso) -> None:
+@pytest.fixture(autouse=True)
+def _sem_consultas_de_outros_testes() -> None:
+    grafo_pp._consultas_processo.clear()
+
+
+async def test_o_andamento_vem_logo_depois_do_numero_junto_da_pergunta_do_rg(verde_real: TransporteFalso) -> None:
     _verde(verde_real, PROCESSO)
-    r = await _percorrer("teste-735-ok")
+    r = await _ate_o_rg("teste-735-ok")
+    assert texto(r).startswith(ANDAMENTO)
+    assert re.search("RG da pessoa presa", texto(r))
+
+
+async def test_o_andamento_sai_uma_vez_so_e_o_fluxo_segue_igual(verde_real: TransporteFalso) -> None:
+    _verde(verde_real, PROCESSO)
+    f = Fluxo(obter_pp(), "teste-735-uma-vez")
+    await f.iniciar()
+    await f.responder("true", NUMERO)
+    r = await f.responder("abc")  # RG recusado pelo formato: a pergunta nova não repete o andamento
+    assert "Audiência marcada" not in texto(r)
+    r = await f.responder("11111111111", "true", "amigo")
     assert r["statusFinal"] == "concluido"
-    assert r["mensagemFinal"] == f"{ANDAMENTO}\n\n{MENSAGEM_CONCLUIDO}"
+    assert "andamentoProcesso" not in r.get("metadados", {})
 
 
-async def test_dados_da_pessoa_nao_atendidos_traz_o_andamento_antes_do_encaminhamento(verde_real: TransporteFalso) -> None:
-    _verde(verde_real, PROCESSO, {**APENADO, "regime": "ABERTO"})
-    r = await _percorrer("teste-735-regime")
-    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "dados_pessoa_nao_atendidos")
-    assert r["mensagemFinal"] == f"{ANDAMENTO}\n\n{MENSAGEM_HANDOFF}"
-
-
-async def test_sem_movimentos_a_mensagem_e_a_de_hoje(verde_real: TransporteFalso) -> None:
+async def test_sem_movimentos_pergunta_o_rg_como_antes(verde_real: TransporteFalso) -> None:
     _verde(verde_real, {"id": 31, "origem": "SEEU", "movimentos": []})
-    r = await _percorrer("teste-735-vazio")
-    assert r["statusFinal"] == "concluido"
-    assert "mensagemFinal" not in r or r["mensagemFinal"] is None  # a rota usa a mensagem do FluxoConfig
+    r = await _ate_o_rg("teste-735-vazio")
+    assert "Encontrei o seu processo" not in texto(r)
+    assert re.search("RG da pessoa presa", texto(r))
 
 
-async def test_processo_de_outro_sistema_nao_mostra_o_andamento(verde_real: TransporteFalso) -> None:
-    _verde(verde_real, {**PROCESSO, "origem": "PJe"})
-    r = await _percorrer("teste-735-pje")
-    assert r["motivoHandoff"] == "origem_outro_sistema"
-    assert "Audiência marcada" not in r["mensagemFinal"]
+async def test_verde_lento_nao_trava_nem_mostra_andamento(verde_real: TransporteFalso, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(grafo_pp, "PRAZO_ANDAMENTO_S", 0.05)
+    liberar = asyncio.Event()
 
+    async def responder(requisicao: httpx.Request) -> httpx.Response:
+        caminho = requisicao.url.raw_path.decode().removeprefix("/api/integra")
+        if caminho.startswith("/processo/consultar/"):
+            await liberar.wait()
+            return httpx.Response(200, json={"dados": PROCESSO})
+        return httpx.Response(404, json={"dados": None})
 
-async def test_processo_de_outra_pessoa_nao_mostra_o_andamento(verde_real: TransporteFalso, monkeypatch: pytest.MonkeyPatch) -> None:
-    _verde(verde_real, PROCESSO)
-
-    async def casos(_id: int) -> dict[str, object]:
-        return {"consultado": True, "numeros": {"99999999999999999999"}, "ids": {999}}
-
-    monkeypatch.setattr(grafo_pp, "consultar_casos_pessoa", casos)
-    r = await _percorrer("teste-735-outro-rg")
-    assert r["motivoHandoff"] == "processo_nao_vinculado_ao_rg"
-    assert "mensagemFinal" not in r or r["mensagemFinal"] is None
+    verde_real.tratador = responder
+    r = await asyncio.wait_for(_ate_o_rg("teste-735-lento"), timeout=5)
+    assert "Encontrei o seu processo" not in texto(r)
+    assert re.search("RG da pessoa presa", texto(r))
+    liberar.set()

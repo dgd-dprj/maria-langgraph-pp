@@ -68,7 +68,7 @@ A conclusão (`concluir`, em `src/maria/fluxos/pessoa_presa/graph.py`) checa, ne
    - `regime` precisa ser `FECHADO` ou `SEMIABERTO` (não `ABERTO`).
 5. **Tudo ok** → `concluido`.
 
-**Andamento do processo (#735, mesmo texto da #733 da violência doméstica):** no `concluido` e no encaminhamento por `dados_pessoa_nao_atendidos`, a mensagem final abre com o assunto, o órgão julgador e os 3 últimos movimentos do processo (`traducao`, ou `titulo` se faltar), do mais recente ao mais antigo, e depois vem a mensagem de sempre. Só aparece com o processo SEEU localizado, com movimentos e já conferido com o RG (item 3), para nunca mostrar o processo de outra pessoa. Nos outros desfechos (outro sistema, não vinculado ao RG, não localizado, falha ou demora do Verde, sem número) a mensagem é a de hoje. Sem dado do processo em log. Código em `src/maria/shared/andamento_processo.py`.
+**Andamento do processo (#735, mesmo texto da #733 da violência doméstica):** logo depois do número do processo, a pergunta do RG vem precedida do assunto, do órgão julgador e dos 3 últimos movimentos (`traducao`, ou `titulo` se faltar), do mais recente ao mais antigo. A Maria espera a consulta até 6 s (`PRAZO_ANDAMENTO_S`); se o Verde não respondeu, não localizou o processo ou não há movimentos, a pergunta é a de hoje e nada trava. Aparece uma vez só (não repete nas recusas do RG). Não muda nenhum desfecho. Sem dado do processo em log. Código em `src/maria/shared/andamento_processo.py`.
 
 Outros motivos de handoff, fora dessa função:
 - `rg_nao_encontrado` — esgotou as 3 tentativas de consulta ao Verde (RG do preso).

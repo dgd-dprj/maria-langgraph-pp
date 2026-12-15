@@ -39,6 +39,7 @@ CAMPOS_INTERNOS = frozenset(
         "plantaoIds",
         "dadosProcesso",
         "statusConsultaProcesso",
+        "andamentoProcesso",
         "dadosApenado",
         "dadosPessoa",
         "dadosOutraPessoa",

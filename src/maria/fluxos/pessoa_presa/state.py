@@ -74,3 +74,6 @@ class PessoaPresaState(TypedDict, total=False):
     # #624, fora dos 27 de develop: quantas vezes o número do processo foi recusado pelo formato (não fecha 20
     # dígitos). Na 2ª, o número segue ao Verde como digitado. Interno: não vai para os metadados.
     recusasProcessoFormato: int | None
+    # #735, fora dos 27 de develop: o texto do andamento do processo, mostrado junto da pergunta do RG e depois limpo.
+    # Interno: não vai para os metadados.
+    andamentoProcesso: str | None
