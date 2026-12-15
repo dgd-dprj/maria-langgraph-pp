@@ -45,6 +45,7 @@ from maria.ia.reescrever import preparar_pergunta
 from maria.integracoes.verde import STATUS_PROCESSO_NAO_LOCALIZADO, consultar_apenado_por_rg, consultar_casos_pessoa
 from maria.integracoes.verde import consultar_processo_com_status as consultar_processo_verde
 from maria.shared import _js
+from maria.shared.andamento_processo import montar_texto_andamento
 from maria.shared.contexto import contexto_atual
 from maria.shared.cpf import cpf_valido
 from maria.shared.logger import logger
@@ -435,6 +436,7 @@ async def pedir_numero_processo(state: PessoaPresaState) -> Atualizacao:
 # RG, e o resultado só é esperado no `concluir`, que é onde ele é usado. A tarefa fica em memória, por conversa; se ela
 # se perdeu (a conversa continuou em outro processo, ou houve reinício), o `concluir` consulta na hora, como antes.
 PRAZO_ESPERA_PROCESSO_S = 20.0
+PRAZO_ANDAMENTO_PROCESSO_S = 6.0
 RETENCAO_CONSULTA_PROCESSO_S = 600.0
 _ResultadoProcesso = tuple[Any, int | None]
 _consultas_processo: dict[str, tuple[asyncio.Task[_ResultadoProcesso], float]] = {}
@@ -467,7 +469,13 @@ async def consultar_processo(state: PessoaPresaState) -> Atualizacao:
     _esquecer_consultas_antigas()
     tarefa = asyncio.create_task(_consultar_processo_sem_lancar(_js.coalesce(state.get("numeroProcesso"), "")))
     _consultas_processo[chat_id] = (tarefa, time.monotonic())
-    return {}
+    # #733: espera pouco pelo Verde para mostrar o andamento logo depois do número. Se não terminar, segue em segundo
+    # plano como na #484 e o andamento não é mostrado.
+    feitas, _ = await asyncio.wait({tarefa}, timeout=PRAZO_ANDAMENTO_PROCESSO_S)
+    if tarefa not in feitas:
+        return {}
+    # A tarefa fica guardada: o `concluir` usa o resultado dela, como na #484.
+    return {"andamentoProcesso": montar_texto_andamento(tarefa.result()[0])}
 
 
 async def _resultado_da_consulta_de_processo(state: PessoaPresaState) -> _ResultadoProcesso:
@@ -500,8 +508,14 @@ async def preparar_pergunta_rg(state: PessoaPresaState) -> Atualizacao:
 async def pedir_rg(state: PessoaPresaState) -> Atualizacao:
     if rg_veio_da_extracao(state):
         return {}
-    resposta: str = interrupt({"pergunta": _js.coalesce(state.get("perguntaAtualTexto"), TEXTO_RG), "tipo": "texto"})
-    return {"rg": resposta}
+    pergunta: str = _js.coalesce(state.get("perguntaAtualTexto"), TEXTO_RG)
+    # #733: o andamento do processo sai uma vez, junto da pergunta do RG, logo depois do número do processo.
+    andamento = state.get("andamentoProcesso")
+    com_andamento = bool(andamento) and not state.get("andamentoMostrado")
+    if com_andamento:
+        pergunta = f"{andamento}\n\n{pergunta}"
+    resposta: str = interrupt({"pergunta": pergunta, "tipo": "texto"})
+    return {"rg": resposta, **({"andamentoMostrado": True} if com_andamento else {})}
 
 
 def depois_de_tem_processo(state: PessoaPresaState) -> str:
