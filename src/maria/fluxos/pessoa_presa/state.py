@@ -42,6 +42,9 @@ class PessoaPresaState(TypedDict, total=False):
     temProcesso: bool | None
     numeroProcesso: str | None
     dadosProcesso: DadosProcesso | None
+    # #733: andamento do processo, mostrado junto da pergunta seguinte ao número (uma vez); `andamentoMostrado` evita repetir.
+    andamentoProcesso: str | None
+    andamentoMostrado: bool | None
     rg: str | None
     dadosApenado: DadosApenado | None
     tentativasRg: int | None

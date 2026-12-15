@@ -51,6 +51,7 @@ from maria.integracoes.verde import (
 from maria.integracoes.verde import consultar_cep as consultar_cep_verde
 from maria.integracoes.verde import consultar_processo as consultar_processo_verde
 from maria.shared import _js
+from maria.shared.andamento_processo import montar_texto_andamento
 from maria.shared.contexto import contexto_atual
 from maria.shared.logger import logger
 from maria.shared.respostas import resposta_eh_sim
@@ -260,7 +261,11 @@ def depois_de_pergunta_tentar_processo(state: ViolenciaDomesticaState) -> str:
 
 async def processo_informado(state: ViolenciaDomesticaState) -> Atualizacao:
     """#706/#724: número de processo informado vale como RO (órgão competente e encaminhamento urgente), sem perguntar."""
-    return {"temRegistroOcorrencia": True, "registroPorProcesso": True}
+    return {
+        "temRegistroOcorrencia": True,
+        "registroPorProcesso": True,
+        "andamentoProcesso": montar_texto_andamento(state.get("dadosProcesso")),
+    }
 
 
 async def preparar_pergunta_tem_ro(state: ViolenciaDomesticaState) -> Atualizacao:
@@ -447,60 +452,6 @@ def montar_mensagem_encaminhamento(orgao: Any, urgente: bool, encaminhamento_id:
     return f"Vou encaminhar seu caso para {nome}.{protocolo}"
 
 
-MAX_MOVIMENTOS_ANDAMENTO = 3
-MAX_CARACTERES_MOVIMENTO = 200
-
-
-def _data_do_movimento(valor: Any) -> str:
-    """`2026-12-15T20:26:25.341Z` vira `15/12/2026`; fora do padrão, vai sem data."""
-    if isinstance(valor, str) and re.match(r"^\d{4}-\d{2}-\d{2}", valor):
-        return f"{valor[8:10]}/{valor[5:7]}/{valor[0:4]}"
-    return ""
-
-
-def _texto_do_movimento(movimento: Any) -> str:
-    texto = ""
-    for chave in ("traducao", "titulo"):
-        valor = _js.prop(movimento, chave)
-        if isinstance(valor, str) and valor.strip():
-            texto = " ".join(valor.split())
-            break
-    if len(texto) > MAX_CARACTERES_MOVIMENTO:
-        texto = texto[: MAX_CARACTERES_MOVIMENTO - 1].rstrip() + "…"
-    return texto
-
-
-def montar_texto_andamento(dados: Any) -> str:
-    """#733: andamento do processo para a mensagem final, só com processo localizado e com movimentos. Os últimos
-    movimentos, do mais recente ao mais antigo, em linguagem simples (`traducao`, ou `titulo` se faltar). Vazio quando
-    não há o que mostrar: o fluxo segue como antes."""
-    if not _js.verdadeiro(_js.opt(dados, "encontrado")):
-        return ""
-    movimentos = _js.prop(dados, "movimentos")
-    if not isinstance(movimentos, list):
-        return ""
-    itens: list[tuple[str, str]] = []
-    for movimento in movimentos:
-        texto = _texto_do_movimento(movimento) if isinstance(movimento, dict) else ""
-        data = _js.prop(movimento, "data") if isinstance(movimento, dict) else ""
-        if texto:
-            itens.append((data if isinstance(data, str) else "", texto))
-    if not itens:
-        return ""
-    # Data ISO ordena como texto; movimento sem data vai para o fim.
-    ordenados = sorted(itens, key=lambda item: item[0], reverse=True)[:MAX_MOVIMENTOS_ANDAMENTO]
-    cabecalho = "Encontrei o seu processo"
-    detalhes = [
-        f"{rotulo}: {valor.strip()}"
-        for rotulo, valor in (("assunto", _js.prop(dados, "nomeAssunto")), ("órgão", _js.prop(dados, "nomeOrgaoJulgador")))
-        if isinstance(valor, str) and valor.strip()
-    ]
-    if detalhes:
-        cabecalho += f" ({'; '.join(detalhes)})"
-    linhas = [f"- {_data_do_movimento(data)}: {texto}" if _data_do_movimento(data) else f"- {texto}" for data, texto in ordenados]
-    return cabecalho + ". Últimas movimentações:\n" + "\n".join(linhas)
-
-
 async def concluir(state: ViolenciaDomesticaState) -> Atualizacao:
     processo: Atualizacao = {}
     if _js.verdadeiro(state.get("consultaProcessoPendente")):
@@ -512,10 +463,12 @@ async def concluir(state: ViolenciaDomesticaState) -> Atualizacao:
         if _js.verdadeiro(orgao)
         else MENSAGEM_SEM_ORGAO_DISPONIVEL
     )
-    # #733: o andamento vem antes do encaminhamento, e a Tykhe pergunta "Como você prefere ser atendida/o?" depois.
-    andamento = montar_texto_andamento(processo.get("dadosProcesso", state.get("dadosProcesso")))
-    if andamento:
-        mensagem = f"{andamento}\n\n{mensagem}"
+    # #733: o andamento sai logo depois do número do processo, junto da pergunta seguinte (`pedir_cpf`). Se nenhuma pergunta
+    # saiu (CPF vindo da Tykhe) ou a consulta ainda estava em segundo plano, entra aqui, antes do encaminhamento.
+    if not _js.verdadeiro(state.get("andamentoMostrado")):
+        andamento = montar_texto_andamento(processo.get("dadosProcesso", state.get("dadosProcesso")))
+        if andamento:
+            mensagem = f"{andamento}\n\n{mensagem}"
     return {
         **processo,
         "statusFinal": "concluido",

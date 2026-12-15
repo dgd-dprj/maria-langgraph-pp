@@ -20,11 +20,12 @@ Vítima de violência doméstica buscando ajuda/proteção/encaminhamento juríd
           qualquer resultado da consulta (localizado, não localizado, em segundo plano/lento, desistiu do retry): vale como RO
           (`temRegistroOcorrencia: true`, encaminhamento urgente) e a mensagem final diz "Como você já tem um processo..."
           (sem citar Boletim)
-     ANDAMENTO (#733) → processo localizado com movimentos: a mensagem final (passo 7) abre com assunto, órgão julgador e os 3
-          últimos movimentos (data + `traducao`, ou `titulo`), do mais recente ao mais antigo, até 200 caracteres cada, e
-          depois traz o encaminhamento. A Tykhe pergunta "Como você prefere ser atendida/o?" em seguida; dúvida sobre o
-          andamento vai ao atendimento humano por ela. Sem movimentos, não localizado, consulta lenta que não terminou ou
-          erro: a mensagem final é a de antes, sem handoff novo. Nada do processo vai para log.
+     ANDAMENTO (#733) → processo localizado com movimentos: o texto do andamento (assunto, órgão julgador e os 3 últimos
+          movimentos, data + `traducao` ou `titulo`, do mais recente ao mais antigo, até 200 caracteres cada) sai logo
+          depois do número, junto da pergunta seguinte ("Qual o seu CPF?"), uma vez só. Sem pergunta de CPF (CPF da Tykhe)
+          ou com a consulta ainda em segundo plano (#635), entra na mensagem final, antes do encaminhamento. Dúvida
+          sobre o andamento vai ao atendimento humano pela pergunta da Tykhe. Não localizado, sem movimentos ou erro:
+          nada muda, sem handoff novo. Nada do processo vai para log.
      não → pula pro passo 4 (o RO só é perguntado quando NÃO há número de processo)
 4. "Você já registrou o Boletim de Ocorrência (RO) na delegacia?"   (sim/não)
 5. [subgrafo `identificarAssistido`] "Qual o seu CPF?"   (texto — pulado se `cpf` já veio em dadosConhecidos)

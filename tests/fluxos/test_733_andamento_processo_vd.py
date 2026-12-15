@@ -1,16 +1,20 @@
-"""#733: na violência doméstica, a mensagem final mostra o andamento do processo (últimos movimentos em linguagem simples).
+"""#733: violência doméstica e pessoa presa mostram o andamento do processo logo depois do número (últimos movimentos em
+linguagem simples).
 
 Só dados fictícios.
 """
 
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
 
-from maria.fluxos.violencia_domestica.graph import montar_texto_andamento
+from maria.fluxos.pessoa_presa.graph import obter_grafo as obter_pp
 from maria.fluxos.violencia_domestica.graph import obter_grafo as obter_vd
-from tests.fluxos.conftest import Fluxo
-from tests.fluxos.test_spec_fluxos import _rotas_vd
+from maria.shared.andamento_processo import montar_texto_andamento
+from tests.fluxos.conftest import Fluxo, texto
+from tests.fluxos.test_spec_fluxos import _rotas_pp, _rotas_vd
 from tests.integracoes.conftest import TransporteFalso
 
 PROCESSO = {
@@ -56,22 +60,46 @@ def test_sem_o_que_mostrar_devolve_vazio() -> None:
     assert montar_texto_andamento(None) == ""
 
 
-async def test_fluxo_completo_traz_o_andamento_antes_do_encaminhamento(verde_real: TransporteFalso) -> None:
-    rotas = _rotas_vd()
-
+def _verde_com_processo(verde: TransporteFalso, rotas: dict[Any, Any], processo: dict[str, Any]) -> None:
     async def responder(requisicao: httpx.Request) -> httpx.Response:
         caminho = requisicao.url.raw_path.decode().removeprefix("/api/integra")
         if caminho.startswith("/processo/consultar/"):
-            return httpx.Response(200, json={"dados": PROCESSO})
+            return httpx.Response(200, json={"dados": processo})
         for (metodo, prefixo), (st, corpo) in rotas.items():
             if requisicao.method == metodo and caminho.startswith(prefixo):
                 return httpx.Response(st, json=corpo)
         return httpx.Response(404, json={"dados": None})
 
-    verde_real.tratador = responder
-    f = Fluxo(obter_vd(), "teste-733")
+    verde.tratador = responder
+
+
+async def test_vd_mostra_o_andamento_junto_da_pergunta_do_cpf_e_so_uma_vez(verde_real: TransporteFalso) -> None:
+    _verde_com_processo(verde_real, _rotas_vd(), PROCESSO)
+    f = Fluxo(obter_vd(), "teste-733-vd")
     await f.iniciar()
-    r = await f.responder("true", "true", "0000088-95.2026.8.19.0010", "12345678909")
+    r = await f.responder("true", "true", "0000088-95.2026.8.19.0010")
+    pergunta = texto(r)
+    assert "Audiência marcada." in pergunta
+    assert pergunta.index("Audiência marcada.") < pergunta.index("CPF")
+    r = await f.responder("12345678909")
     assert r["statusFinal"] == "concluido"
-    mensagem = r["mensagemFinal"]
-    assert mensagem.index("Audiência marcada.") < mensagem.index("Como você já tem um processo")
+    assert "Audiência marcada." not in r["mensagemFinal"], "o andamento não repete na mensagem final"
+
+
+async def test_vd_sem_pergunta_de_cpf_o_andamento_entra_na_mensagem_final(verde_real: TransporteFalso) -> None:
+    _verde_com_processo(verde_real, _rotas_vd(), PROCESSO)
+    f = Fluxo(obter_vd(), "teste-733-vd-final")
+    await f.iniciar({"cpf": "12345678909"})
+    r = await f.responder("true", "true", "0000088-95.2026.8.19.0010")
+    assert r["statusFinal"] == "concluido"
+    assert r["mensagemFinal"].index("Audiência marcada.") < r["mensagemFinal"].index("Como você já tem um processo")
+
+
+async def test_pessoa_presa_mostra_o_andamento_junto_da_pergunta_do_rg(verde_real: TransporteFalso) -> None:
+    _verde_com_processo(verde_real, _rotas_pp(), PROCESSO)
+    f = Fluxo(obter_pp(), "teste-733-pp")
+    await f.iniciar()
+    r = await f.responder("true", "0000088-95.2026.8.19.0010")
+    pergunta = texto(r)
+    assert "Audiência marcada." in pergunta
+    assert pergunta.index("Audiência marcada.") < pergunta.index("RG da pessoa presa")
