@@ -32,7 +32,9 @@ from langgraph.types import interrupt
 
 from maria.fluxos._fabrica import FabricaGrafo, GrafoCompilado
 from maria.fluxos.pessoa_presa.api import (
+    MENSAGEM_CONCLUIDO,
     MENSAGEM_FALHA_CADASTRO,
+    MENSAGEM_HANDOFF,
     MENSAGEM_HANDOFF_ORIGEM_NAO_SUPORTADA,
     MENSAGEM_HANDOFF_PROCESSO_NAO_LOCALIZADO,
     MENSAGEM_HANDOFF_SEM_NUMERO_PROCESSO,
@@ -45,6 +47,7 @@ from maria.ia.reescrever import preparar_pergunta
 from maria.integracoes.verde import STATUS_PROCESSO_NAO_LOCALIZADO, consultar_apenado_por_rg, consultar_casos_pessoa
 from maria.integracoes.verde import consultar_processo_com_status as consultar_processo_verde
 from maria.shared import _js
+from maria.shared.andamento_processo import montar_texto_andamento
 from maria.shared.contexto import contexto_atual
 from maria.shared.cpf import cpf_valido
 from maria.shared.logger import logger
@@ -715,6 +718,14 @@ async def processo_e_do_rg(state: PessoaPresaState) -> bool:
     return False
 
 
+def _com_andamento(state: PessoaPresaState, mensagem: str) -> Atualizacao:
+    """#735: o andamento do processo antes da mensagem final. Só chega aqui com o processo do Verde (origem suportada) e
+    já conferido com o RG (#558), para nunca mostrar o processo de outra pessoa. Sem movimentos ou sem processo
+    localizado, devolve vazio: a mensagem fica a do `FluxoConfig`, como antes."""
+    andamento = montar_texto_andamento(_ler(state, "dadosProcesso"))
+    return {"mensagemFinal": f"{andamento}\n\n{mensagem}"} if andamento else {}
+
+
 async def concluir(state: PessoaPresaState) -> Atualizacao:
     if state.get("temProcesso") is False:
         return {
@@ -763,8 +774,13 @@ async def concluir(state: PessoaPresaState) -> Atualizacao:
         return {**gravar, "statusFinal": "handoff_humano", "motivoHandoff": "processo_nao_vinculado_ao_rg"}
     if not dados_apenado_atendidos(state):
         # Sem mensagemFinal: a rota usa a mensagemHandoff do FluxoConfig.
-        return {**gravar, "statusFinal": "handoff_humano", "motivoHandoff": "dados_pessoa_nao_atendidos"}
-    return {**gravar, "statusFinal": "concluido"}
+        return {
+            **gravar,
+            "statusFinal": "handoff_humano",
+            "motivoHandoff": "dados_pessoa_nao_atendidos",
+            **_com_andamento(state, MENSAGEM_HANDOFF),
+        }
+    return {**gravar, "statusFinal": "concluido", **_com_andamento(state, MENSAGEM_CONCLUIDO)}
 
 
 async def nao_confirmado(state: PessoaPresaState) -> Atualizacao:

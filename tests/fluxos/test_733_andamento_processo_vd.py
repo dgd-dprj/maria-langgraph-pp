@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import httpx
 
-from maria.fluxos.violencia_domestica.graph import montar_texto_andamento
 from maria.fluxos.violencia_domestica.graph import obter_grafo as obter_vd
+from maria.shared.andamento_processo import montar_texto_andamento
 from tests.fluxos.conftest import Fluxo
 from tests.fluxos.test_spec_fluxos import _rotas_vd
 from tests.integracoes.conftest import TransporteFalso
