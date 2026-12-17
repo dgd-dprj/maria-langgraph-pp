@@ -393,6 +393,7 @@ Não precisa escrever relatos a mais: basta anotar os que você já escreveu par
 Com o horário de um caso, conferir no CloudWatch, no grupo `/ecs/maria-langgraph-pp-release/api`, **só com contagens**:
 
 - `filter evento = 'verde_chamada' | stats count(*) by resultado, tipoErro`: `sucesso` é o esperado; `auth_ou_infra` indica token ou rede; `timeout` (desde a #344) indica que o Verde não respondeu no prazo;
+- Cruzar com o Grafana do Verde (#708, correlação por horário, não prova causa): `filter evento = 'verde_chamada' | stats count(*) as n, avg(duracaoMs) as medio, max(duracaoMs) as maximo by bin(5m), classeResultado`. `inicioMs` e `time` (ambos em ms) dão a janela exata da tentativa.
 - `filter level >= 40 | stats count(*) by msg`: avisos e erros no período.
 
 Não é preciso ler o conteúdo das mensagens, e elas não devem ser lidas.

@@ -136,7 +136,7 @@ def _eh_auth_ou_infra(status: int) -> bool:
     return status in (401, 403) or status >= 500
 
 
-def _log_http_nao_ok(chamada: str, status: int, duracao_ms: int, **extra: Any) -> None:
+def _log_http_nao_ok(chamada: str, status: int, duracao_ms: int, inicio_ms: int, **extra: Any) -> None:
     """Issue #112: 401/403/5xx (auth_ou_infra, nível error) separados de 404/422
     (nao_encontrado, nível warn)."""
     tipo_erro = "auth_ou_infra" if _eh_auth_ou_infra(status) else "nao_encontrado"
@@ -150,6 +150,8 @@ def _log_http_nao_ok(chamada: str, status: int, duracao_ms: int, **extra: Any) -
         chamada=chamada,
         resultado="nao_ok",
         duracaoMs=duracao_ms,
+        inicioMs=inicio_ms,
+        classeResultado=_classe_http(status),
         **extra,
     )
 
@@ -161,6 +163,13 @@ class ResultadoChamadaVerde:
     ok: bool
     res: httpx.Response | None = None
     falha_infra: bool = False
+    # #708: dados da última tentativa, só para o log (não mudam o que o fluxo recebe).
+    tentativa: int = 1
+    classe: str = "conexao"
+
+
+def _classe_http(status: int) -> str:
+    return "sucesso" if status < 400 else ("http_4xx" if status < 500 else "http_5xx")
 
 
 def _eh_prazo_estourado(erro: Exception) -> bool:
@@ -184,26 +193,32 @@ async def chamar_verde_com_retry(chamada: str, montar_requisicao: Callable[[], A
                 res = await montar_requisicao()
                 duracao_ms = _agora_ms() - inicio
                 if res.is_success:
-                    return ResultadoChamadaVerde(ok=True, res=res)
+                    return ResultadoChamadaVerde(ok=True, res=res, tentativa=tentativa, classe="sucesso")
                 if not _eh_auth_ou_infra(res.status_code):
-                    _log_http_nao_ok(chamada, res.status_code, duracao_ms)
-                    return ResultadoChamadaVerde(ok=False, res=res, falha_infra=False)
+                    _log_http_nao_ok(chamada, res.status_code, duracao_ms, inicio, tentativa=tentativa)
+                    return ResultadoChamadaVerde(
+                        ok=False, res=res, falha_infra=False, tentativa=tentativa, classe=_classe_http(res.status_code)
+                    )
                 ultima = tentativa == TENTATIVAS_RETRY_VERDE or fim - loop.time() < PRAZO_MINIMO_DA_TENTATIVA_S
                 _log_http_nao_ok(
                     chamada,
                     res.status_code,
                     duracao_ms,
+                    inicio,
                     tentativa=tentativa,
                     tentativasRestantes=0 if ultima else TENTATIVAS_RETRY_VERDE - tentativa,
                 )
                 if ultima:
-                    return ResultadoChamadaVerde(ok=False, res=res, falha_infra=True)
+                    return ResultadoChamadaVerde(
+                        ok=False, res=res, falha_infra=True, tentativa=tentativa, classe=_classe_http(res.status_code)
+                    )
                 await res.aclose()
                 if res.status_code == 401:
                     await recarregar_token_verde()
             except Exception as erro:
                 duracao_ms = _agora_ms() - inicio
                 estourou = _eh_prazo_estourado(erro)
+                classe = "timeout" if estourou else "conexao"
                 logger.error(
                     f"[verde] {chamada}: falha na chamada (tentativa {tentativa})",
                     **contexto_atual(),
@@ -212,11 +227,13 @@ async def chamar_verde_com_retry(chamada: str, montar_requisicao: Callable[[], A
                     chamada=chamada,
                     resultado="erro",
                     duracaoMs=duracao_ms,
+                    inicioMs=inicio,
+                    classeResultado=classe,
                     tentativa=tentativa,
                     tipoErro="timeout" if estourou else "auth_ou_infra",
                 )
                 if estourou or tentativa == TENTATIVAS_RETRY_VERDE or fim - loop.time() < PRAZO_MINIMO_DA_TENTATIVA_S:
-                    return ResultadoChamadaVerde(ok=False, falha_infra=True)
+                    return ResultadoChamadaVerde(ok=False, falha_infra=True, tentativa=tentativa, classe=classe)
         return ResultadoChamadaVerde(ok=False, falha_infra=True)  # inalcançável, como em develop
     finally:
         _fim_do_prazo_total.reset(marca)
@@ -288,15 +305,20 @@ async def _fechar(resultado: ResultadoChamadaVerde) -> None:
         await resultado.res.aclose()
 
 
-def _sucesso(chamada: str, inicio: int, **extra: Any) -> None:
+def _sucesso(chamada: str, inicio: int, resultado: ResultadoChamadaVerde, **extra: Any) -> None:
+    status = {} if resultado.res is None else {"status": resultado.res.status_code}
     logger.info(
         f"[verde] {chamada}: chamada concluída",
         **contexto_atual(),
         **extra,
+        **status,
         evento="verde_chamada",
         chamada=chamada,
         resultado="sucesso",
         duracaoMs=_agora_ms() - inicio,
+        inicioMs=inicio,
+        classeResultado="sucesso",
+        tentativa=resultado.tentativa,
     )
 
 
@@ -347,7 +369,7 @@ async def consultar_apenado_por_rg(rg: str) -> DadosApenado:
         await _fechar(resultado)
         return cast(DadosApenado, _com_falha_infra({"encontrado": False}, resultado.falha_infra))
     corpo = await _ler_json(resultado.res)
-    _sucesso("apenado", inicio)
+    _sucesso("apenado", inicio, resultado)
     # RG não encontrado: o Verde devolve "dados": {} (objeto vazio, verdadeiro em
     # JS). O teste é pela CHAVE idPessoa, que só existe se achou.
     dados = _js.prop(corpo, "dados")
@@ -390,7 +412,7 @@ async def consultar_casos_pessoa(id_pessoa: int) -> CasosPessoa:
         id_processo = _js.prop(caso, "idProcesso")
         if isinstance(id_processo, int) and not isinstance(id_processo, bool):
             ids.append(id_processo)
-    _sucesso("casos_pessoa", inicio, casos=len(casos))
+    _sucesso("casos_pessoa", inicio, resultado, casos=len(casos))
     return {"consultado": True, "numeros": numeros, "ids": ids}
 
 
@@ -430,7 +452,7 @@ async def consultar_processo_com_status(numero: str) -> tuple[DadosProcesso, int
         await _fechar(resultado)
         return {"encontrado": False}, status
     corpo = _js.json_parse(resultado.res.content)
-    _sucesso("processo", inicio)
+    _sucesso("processo", inicio, resultado)
     dados = _js.prop(corpo, "dados")
     if not _js.verdadeiro(dados) or _js.prop(dados, "id") is AUSENTE:
         return {"encontrado": False}, None
@@ -486,7 +508,7 @@ async def consultar_pessoa_por_cpf(cpf: str, *, completo: bool = False) -> Dados
             nao_achou["statusHttp"] = status
         return cast(DadosPessoa, nao_achou)
     corpo = _js.json_parse(resultado.res.content)
-    _sucesso("pessoa", inicio)
+    _sucesso("pessoa", inicio, resultado)
     dados = _js.prop(corpo, "dados")
     if not _js.verdadeiro(dados) or _js.prop(dados, "idPessoa") is AUSENTE:
         return {"encontrado": False}
@@ -534,7 +556,7 @@ async def consultar_cep(cep: str) -> DadosCep:
         await _fechar(resultado)
         return cast(DadosCep, _com_falha_infra({"encontrado": False}, resultado.falha_infra))
     corpo = _js.json_parse(resultado.res.content)
-    _sucesso("cep", inicio)
+    _sucesso("cep", inicio, resultado)
     dados = _js.prop(corpo, "dados")
     # Só `!corpo.dados`: aqui, `dados: {}` conta como encontrado, sem campos.
     if not _js.verdadeiro(dados):
@@ -607,7 +629,7 @@ async def consultar_orgaos_violencia_domestica(indicacao_ro: bool, id_pessoa: in
         await _fechar(resultado)
         return {"encontrado": False, "orgaos": []}
     corpo = _js.json_parse(resultado.res.content)
-    _sucesso("orgao-violencia-domestica", inicio)
+    _sucesso("orgao-violencia-domestica", inicio, resultado)
     # "CONTACTAR_CRC": "não achei nada, ligue 129" (só com RO). Igualdade estrita.
     if _js.prop(corpo, "codigo") == "CONTACTAR_CRC":
         return _contactar_crc(_js.prop(corpo, "mensagem"))
@@ -643,7 +665,7 @@ async def consultar_orgaos_primeiro_atendimento(id_pessoa: int, id_assunto: int)
         await _fechar(resultado)
         return cast(OrgaosPrimeiroAtendimento, _com_falha_infra({"encontrado": False, "orgaos": []}, resultado.falha_infra))
     corpo = _js.json_parse(resultado.res.content)
-    _sucesso("orgao-primeiro-atendimento", inicio)
+    _sucesso("orgao-primeiro-atendimento", inicio, resultado)
     orgaos = _orgaos(_js.coalesce(_js.prop(corpo, "dados"), []))
     return {"encontrado": len(orgaos) > 0, "orgaos": orgaos}
 
@@ -663,7 +685,7 @@ async def consultar_plantao_vigente() -> list[Plantao]:
         await _fechar(resultado)
         return []
     corpo = _js.json_parse(resultado.res.content)
-    _sucesso("plantao-vigente", inicio)
+    _sucesso("plantao-vigente", inicio, resultado)
     lista = _js.coalesce(_js.prop(corpo, "dados"), [])
     if not isinstance(lista, list):
         raise TypeError("(corpo.dados ?? []).filter is not a function")
@@ -694,7 +716,7 @@ async def consultar_feriado_nacional_ou_estadual(data: datetime.date) -> bool | 
     corpo = _js.json_parse(resultado.res.content)
     if _js.verdadeiro(_js.prop(corpo, "codigo")):
         return None
-    _sucesso("feriado", inicio)
+    _sucesso("feriado", inicio, resultado)
     dados = _js.prop(corpo, "dados")
     if not isinstance(dados, list):
         return False
@@ -725,7 +747,7 @@ async def consultar_orgaos_plantao_violencia_domestica(id_plantao: list[int | No
         await _fechar(resultado)
         return {"encontrado": False, "orgaos": []}
     # Aqui o log de sucesso vem ANTES do parse (verde.ts:560).
-    _sucesso("orgao-plantao-violencia-domestica", inicio)
+    _sucesso("orgao-plantao-violencia-domestica", inicio, resultado)
     corpo = _js.json_parse(resultado.res.content)
     # Qualquer `codigo` não vazio é erro (ex.: REQUISICAO_INVALIDA), mesma UX do CONTACTAR_CRC.
     if _js.verdadeiro(_js.prop(corpo, "codigo")):
@@ -782,6 +804,9 @@ async def _registrar_falha_de_escrita(chamada: str, resultado: ResultadoChamadaV
         chamada=chamada,
         resultado="nao_ok",
         duracaoMs=_agora_ms() - inicio,
+        inicioMs=inicio,
+        classeResultado=resultado.classe,
+        tentativa=resultado.tentativa,
     )
     return corpo_erro
 
@@ -812,7 +837,7 @@ async def criar_encaminhamento_violencia_domestica(dados: DadosEncaminhamento) -
         await _fechar(resultado)
         return {"sucesso": False, "erro": _mensagem_de_erro(corpo_erro, resultado)}
     corpo = await _ler_json_ou_vazio(resultado.res)
-    _sucesso("encaminhamento", inicio)
+    _sucesso("encaminhamento", inicio, resultado)
     saida: dict[str, Any] = {"sucesso": True}
     _js.definir(saida, "id", _js.opt(_js.prop(corpo, "dados"), "id"))
     return cast(ResultadoEncaminhamento, saida)
@@ -860,7 +885,7 @@ async def cadastrar_pessoa(dados: DadosCadastroPessoa) -> ResultadoCadastroPesso
         await _fechar(resultado)
         return {"sucesso": False, "erro": _mensagem_de_erro(corpo_erro, resultado)}
     corpo = await _ler_json_ou_vazio(resultado.res)
-    _sucesso("cadastroPessoa", inicio)
+    _sucesso("cadastroPessoa", inicio, resultado)
     id_pessoa = _js.opt(_js.prop(corpo, "dados"), "idPessoa")
     if id_pessoa is AUSENTE:
         return {"sucesso": False, "erro": "Verde não devolveu idPessoa"}
