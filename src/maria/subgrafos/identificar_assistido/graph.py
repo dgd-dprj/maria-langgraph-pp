@@ -106,14 +106,8 @@ async def pedir_cpf(state: IdentificarAssistidoState) -> Atualizacao:
     if cpf_veio_de_dados_conhecidos(state):
         return {"cpfDaTykhe": True}
     # O valor é gravado como veio (achado A5); desde a #497, a conta dos dígitos verificadores decide se vai ao Verde.
-    pergunta: str = _js.coalesce(state.get("perguntaAtualTexto"), TEXTO_CPF)
-    # #733: o andamento do processo sai uma vez, junto da primeira pergunta depois do número do processo.
-    andamento = state.get("andamentoProcesso")
-    com_andamento = bool(andamento) and not state.get("andamentoMostrado") and _tentativas(state) == 0
-    if com_andamento:
-        pergunta = f"{andamento}\n\n{pergunta}"
-    resposta: str = interrupt({"pergunta": pergunta, "tipo": "texto"})
-    return {"cpf": resposta, "cpfDaTykhe": False, **({"andamentoMostrado": True} if com_andamento else {})}
+    resposta: str = interrupt({"pergunta": _js.coalesce(state.get("perguntaAtualTexto"), TEXTO_CPF), "tipo": "texto"})
+    return {"cpf": resposta, "cpfDaTykhe": False}
 
 
 def depois_de_pedir_cpf(state: IdentificarAssistidoState) -> str:

@@ -12,8 +12,8 @@ Quem busca informação/encaminhamento sobre alguém que está presa (geralmente
 1. [opcional] "Pode me contar a situação com suas palavras?"        ← só se EXTRACAO_LIVRE_IA=true (desligado por padrão)
 2. "Você tem o número do processo?"           (sim/não)
      sim → 3. "Qual o número do processo?"     (texto) → formato CNJ (#624) → consulta Verde (informativo, não bloqueia)
-          ANDAMENTO (#733): a consulta espera até 6 s; se o processo vier localizado com movimentos, o andamento (assunto,
-          órgão e os 3 últimos movimentos em linguagem simples) sai junto da pergunta do RG, uma vez só. Verde mais lento: segue
+          ANDAMENTO (#733): a consulta espera até 6 s; se o processo vier localizado com movimentos, o andamento ("Detalhes do processo": número, órgão responsável, assunto e as 3
+          últimas movimentações com a `traducao` do Verde) sai junto da pergunta do RG, uma vez só. Verde mais lento: segue
           em segundo plano (#484) e o andamento não é mostrado. Nada do processo vai para log.
      não → pula pro passo 4
 4. "Qual o RG da pessoa presa? Pode escrever só os números ou com pontos e traço. Exemplo: …" (texto; #475)

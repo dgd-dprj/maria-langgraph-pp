@@ -475,7 +475,7 @@ async def consultar_processo(state: PessoaPresaState) -> Atualizacao:
     if tarefa not in feitas:
         return {}
     # A tarefa fica guardada: o `concluir` usa o resultado dela, como na #484.
-    return {"andamentoProcesso": montar_texto_andamento(tarefa.result()[0])}
+    return {"andamentoProcesso": montar_texto_andamento(tarefa.result()[0], state.get("numeroProcesso"))}
 
 
 async def _resultado_da_consulta_de_processo(state: PessoaPresaState) -> _ResultadoProcesso:
