@@ -17,6 +17,8 @@ import os
 SUFIXO_NECESSIDADES = """
 Conferência final antes de responder (vale para qualquer assunto):
 - Cada necessidade precisa de um PEDIDO da pessoa. Fato citado sem pedido (alguém doente, desempregado, preso, morando longe) é só contexto e não vira necessidade, a menos que a pessoa peça algo sobre esse fato. Mensagem que é só o nome do assunto, sem mais nada ("preso", "cadeia", "pensão"), já é o pedido sobre ele.
+- Para cada pessoa presa, confira o campo "prisao": "pedido" só se a pessoa pede algo sobre o preso ou a prisão; "recente" só se a prisão foi agora, hoje ou ontem; senão, "contexto".
+- Para cada pedido de saúde, confira: o relato cita posto, SUS, UPA, clínica da família ou hospital público? Se cita, é a saúde pública, sem dúvida com o plano. Se não diz se é pelo plano ou pela rede pública, é uma necessidade só, com dúvida entre as duas.
 - Se "quantidade" for "uma" ou "mais_de_uma", a lista "necessidades" não pode ficar vazia. Confira cada assunto do relato contra o catálogo, um por um, e inclua todos os que cabem em algum id.
 - Quando a informação que decide entre dois ids do catálogo não está no relato, marque "haAmbiguidade" como true e liste os dois ids em "idsEmAmbiguidade", em vez de escolher um sozinho. Exemplo de outro assunto: pedido de pensão sem dizer se é para filho ou para ex-cônjuge é dúvida entre os dois ids de pensão, e não a escolha de um deles.
 - Quando o relato já traz a informação que decide, escolha só o id que cobre o caso e não acrescente outros por garantia."""  # noqa: E501
