@@ -135,7 +135,12 @@ ARESTAS_VD = {
     # #706/#724: número de processo informado pula o RO.
     ("consultarProcesso", "processoInformado"),
     ("perguntaTentarNovamenteProcesso", "processoInformado"),
-    ("processoInformado", "identificarAssistido"),
+    ("processoInformado", "prepararAndamentoProcesso"),  # #738
+    ("prepararAndamentoProcesso", "pedirDuvidaAndamento"),
+    ("prepararAndamentoProcesso", "identificarAssistido"),
+    ("pedirDuvidaAndamento", "duvidaAndamento"),
+    ("pedirDuvidaAndamento", "identificarAssistido"),
+    ("duvidaAndamento", "__end__"),
     ("__start__", "prepararPerguntaEhVitima"),
     ("assistidoNaoConfirmado", "__end__"),
     ("cadastroPessoa", "assistidoNaoConfirmado"),
