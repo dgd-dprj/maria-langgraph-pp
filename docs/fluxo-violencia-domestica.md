@@ -21,8 +21,8 @@ Vítima de violência doméstica buscando ajuda/proteção/encaminhamento juríd
           (`temRegistroOcorrencia: true`, encaminhamento urgente) e a mensagem final diz "Como você já tem um processo..."
           (sem citar Boletim)
      ANDAMENTO E DÚVIDA (#733, #738) → processo localizado com movimentos: logo depois do número, a Maria faz uma pergunta
-          sim/não com o andamento (assunto, órgão julgador e os 3 últimos movimentos, data + `traducao` ou `titulo`, do mais
-          recente ao mais antigo, até 200 caracteres cada) e "Você tem alguma dúvida sobre o andamento do processo?".
+          sim/não com o andamento no formato "Detalhes do processo" (número só com dígitos, órgão responsável, assunto e as 3
+          últimas movimentações, da mais recente à mais antiga: data, título e a `traducao` do Verde, até 500 caracteres) e "Você tem alguma dúvida sobre o andamento do processo?".
           Vale também com o CPF vindo da Tykhe, porque a Tykhe só mostra a `resposta` de pergunta, não a `mensagemFinal`
           da VD concluída. Consulta ainda em segundo plano (#635): espera até 14 s pelo resultado.
             sim → HANDOFF: duvida_andamento_processo        não → segue (passo 5)

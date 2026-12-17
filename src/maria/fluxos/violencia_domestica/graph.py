@@ -277,7 +277,7 @@ async def preparar_andamento_processo(state: ViolenciaDomesticaState) -> Atualiz
     prazo, fica pendente para o `concluir` (#635) e o fluxo segue sem a pergunta."""
     dados = state.get("dadosProcesso")
     if not _js.verdadeiro(state.get("consultaProcessoPendente")):
-        return {"andamentoProcesso": montar_texto_andamento(dados)}
+        return {"andamentoProcesso": montar_texto_andamento(dados, state.get("numeroProcesso"))}
     chat_id = contexto_atual().get("chatId")
     achada = _consultas_processo.get(chat_id) if isinstance(chat_id, str) else None
     if not isinstance(chat_id, str) or achada is None:
@@ -293,7 +293,11 @@ async def preparar_andamento_processo(state: ViolenciaDomesticaState) -> Atualiz
         return {"andamentoProcesso": ""}
     _consultas_processo.pop(chat_id, None)
     dados = tarefa.result()
-    return {"dadosProcesso": dados, "consultaProcessoPendente": False, "andamentoProcesso": montar_texto_andamento(dados)}
+    return {
+        "dadosProcesso": dados,
+        "consultaProcessoPendente": False,
+        "andamentoProcesso": montar_texto_andamento(dados, state.get("numeroProcesso")),
+    }
 
 
 def depois_de_preparar_andamento(state: ViolenciaDomesticaState) -> str:
