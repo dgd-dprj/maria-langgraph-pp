@@ -7,7 +7,8 @@ from typing import Any
 from unittest.mock import patch
 
 from rag.chain import ExplicadorVerde
-from rag.prompt import RECUSA_PADRAO_DUVIDAS, RECUSA_PADRAO_VERDE
+from rag.prompt import PROMPT_CONFERENCIA, PROMPT_DUVIDAS, RECUSA_PADRAO_DUVIDAS, RECUSA_PADRAO_VERDE
+from rag.retriever import RecuperadorVerde, _extrair_termos_busca
 
 
 class _MensagemFalsa:
@@ -204,6 +205,136 @@ class TestModoDuvidasECoexistenciaVerde(unittest.TestCase):
         self.assertEqual(resultado["modo"], "verde")
         self.assertEqual(resultado["explicacao"], RECUSA_PADRAO_VERDE)
         self.assertEqual(resultado["acao"], "recusou")
+
+    def test_validacao_deterministica_recusa_encerramento_de_etapa_ao_pedir_sair_da_conversa(self) -> None:
+        explicador, _, modelo = self._criar_explicador(
+            [_trecho_exemplo()],
+            [
+                _MensagemFalsa(
+                    'Você pode selecionar a opção "Não tenho, encerrar" para finalizar.',
+                    input_tokens=390,
+                    output_tokens=18,
+                ),
+            ],
+        )
+
+        resultado = explicador.responder_duvida("Como eu faço pra cancelar e sair dessa conversa de divórcio no zap?")
+
+        self.assertEqual(resultado["acao"], "recusou")
+        self.assertTrue(resultado["recusou"])
+        self.assertEqual(resultado["motivo_recusa"], "validacao_deterministica")
+        self.assertEqual(resultado["resposta"], RECUSA_PADRAO_DUVIDAS)
+        self.assertIsNone(resultado["chamadas"]["agente_conferidor"])
+        self.assertEqual(len(modelo.prompts), 1)
+
+    def test_validacao_deterministica_permite_resposta_que_informa_comando_sair(self) -> None:
+        explicador, _, modelo = self._criar_explicador(
+            [_trecho_exemplo()],
+            [
+                _MensagemFalsa("Envie #sair para encerrar a conversa.", input_tokens=390, output_tokens=12),
+                _MensagemFalsa("VEREDITO: APROVAR\nMOTIVO: Consta nos trechos.", input_tokens=450, output_tokens=14),
+            ],
+        )
+
+        resultado = explicador.responder_duvida("Como eu faço pra cancelar e sair dessa conversa no zap?")
+
+        self.assertEqual(resultado["acao"], "respondeu")
+        self.assertEqual(resultado["resposta"], "Envie #sair para encerrar a conversa.")
+        self.assertEqual(len(modelo.prompts), 2)
+
+    def test_prompts_contem_excecao_encaminhamento_e_reforco_conferidor(self) -> None:
+        self.assertIn("Exceção para encaminhamento humano", PROMPT_DUVIDAS)
+        self.assertIn("mesma fonte e no mesmo serviço/situação", PROMPT_CONFERENCIA)
+        self.assertIn("intenção exata", PROMPT_CONFERENCIA)
+
+    def test_busca_hibrida_diversifica_fontes_e_promove_match_lexical(self) -> None:
+        class _EmbeddingsFalso:
+            def embed_query(self, texto: str) -> list[float]:
+                return [0.1, 0.2]
+
+        class _ArmazenamentoHibridoFalso:
+            def buscar(self, embedding: list[float], limite: int = 3) -> list[dict[str, Any]]:
+                return [
+                    {"id": "a1", "conteudo": "a1", "fonte": "A.docx", "endpoint": "", "metodo": "", "assunto": "", "similaridade": 0.45},
+                    {"id": "a2", "conteudo": "a2", "fonte": "A.docx", "endpoint": "", "metodo": "", "assunto": "", "similaridade": 0.44},
+                    {"id": "a3", "conteudo": "a3", "fonte": "A.docx", "endpoint": "", "metodo": "", "assunto": "", "similaridade": 0.43},
+                    {"id": "b1", "conteudo": "b1", "fonte": "B.docx", "endpoint": "", "metodo": "", "assunto": "", "similaridade": 0.40},
+                ][:limite]
+
+            def buscar_lexical(self, embedding: list[float], termos: list[str], limite: int = 15) -> list[dict[str, Any]]:
+                return [
+                    {
+                        "id": "ocr1",
+                        "conteudo": "motorista deaplicativo",
+                        "fonte": "08.jpeg",
+                        "endpoint": "",
+                        "metodo": "",
+                        "assunto": "",
+                        "similaridade": 0.18,
+                        "hits_lexicais": 2,
+                    },
+                ]
+
+        rec = RecuperadorVerde(_ArmazenamentoHibridoFalso(), _EmbeddingsFalso())  # type: ignore[arg-type]
+        termos = _extrair_termos_busca("Qual modelo quando motorista de aplicativo?")
+        self.assertIn("motori", termos)
+        self.assertIn("aplica", termos)
+
+        resultado = rec.buscar("Qual modelo quando motorista de aplicativo?", limite=3)
+        ids = [item["id"] for item in resultado]
+        self.assertEqual(len(ids), 3)
+        self.assertIn("ocr1", ids)
+        self.assertIn("b1", ids)
+        ocr_item = next(item for item in resultado if item["id"] == "ocr1")
+        self.assertEqual(ocr_item["similaridade"], 0.18)
+        self.assertTrue(ocr_item["achou_por_palavra"])
+        b1_item = next(item for item in resultado if item["id"] == "b1")
+        self.assertFalse(b1_item["achou_por_palavra"])
+
+    def test_achou_por_palavra_permite_responder_preservando_similaridade_real(self) -> None:
+        trecho_lexical = {
+            **_trecho_exemplo(similaridade=0.18),
+            "achou_por_palavra": True,
+        }
+        explicador, _, _ = self._criar_explicador(
+            [trecho_lexical],
+            [
+                _MensagemFalsa("A sessão de conciliação on-line é gratuita.", input_tokens=400, output_tokens=15),
+                _MensagemFalsa("VEREDITO: APROVAR\nMOTIVO: Consta no trecho.", input_tokens=480, output_tokens=14),
+            ],
+        )
+
+        resultado = explicador.responder_duvida("Precisa pagar para participar da conciliação?")
+
+        self.assertEqual(resultado["acao"], "respondeu")
+        self.assertEqual(resultado["similaridade"], 0.18)
+        self.assertEqual(resultado["fontes"][0]["similaridade"], 0.18)
+        self.assertTrue(resultado["fontes"][0]["achou_por_palavra"])
+
+    def test_modo_verde_aceita_trecho_achado_por_palavra_preservando_similaridade_real(self) -> None:
+        trecho_verde = {
+            "id": "get-integra-cep-trecho-1",
+            "conteudo": "Endpoint: GET /integra/cep/{codigoCep}\nResposta HTTP 400: CEP inválido.",
+            "fonte": "swagger.json",
+            "endpoint": "/integra/cep/{codigoCep}",
+            "metodo": "GET",
+            "assunto": "CEP",
+            "similaridade": 0.19,
+            "achou_por_palavra": True,
+        }
+        explicador, _, _ = self._criar_explicador(
+            [trecho_verde],
+            [
+                _MensagemFalsa("O CEP informado foi recusado pela validação do sistema Verde.", input_tokens=300, output_tokens=16),
+            ],
+        )
+
+        resultado = explicador.explicar_verde("CEP inválido", endpoint="/integra/cep/{codigoCep}", metodo="GET", status_http=400)
+
+        self.assertEqual(resultado["acao"], "respondeu")
+        self.assertEqual(resultado["similaridade"], 0.19)
+        self.assertEqual(resultado["fontes"][0]["similaridade"], 0.19)
+        self.assertTrue(resultado["fontes"][0]["achou_por_palavra"])
 
 
 if __name__ == "__main__":
