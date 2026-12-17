@@ -93,7 +93,7 @@ variable "avisos_resumo_diario" {
 }
 
 variable "alarmes_infra" {
-  description = "Liga os alarmes de infra da produção que avisam no tópico de avisos (#583): sem tarefa, pouco espaço e CPU alta no banco."
+  description = "Liga os alarmes de infra da produção que avisam no tópico de avisos (#583): sem tarefa, pouco espaço e CPU alta no banco, e 401 do Verde (#550)."
   type        = bool
   default     = true
 }
@@ -108,4 +108,10 @@ variable "alarme_banco_cpu_percentual" {
   description = "CPU do banco, em %, acima da qual o alarme dispara depois de 10 minutos (#583)."
   type        = number
   default     = 80
+}
+
+variable "alarme_verde_401_por_hora" {
+  description = "Respostas 401 do Verde na produção, por hora, acima das quais o alarme dispara (#550). Cada consulta tenta até 3 vezes."
+  type        = number
+  default     = 5
 }

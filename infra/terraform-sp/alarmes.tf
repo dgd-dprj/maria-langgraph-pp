@@ -120,3 +120,39 @@ resource "aws_cloudwatch_metric_alarm" "banco_cpu_alta" {
   alarm_actions       = local.alarme_aviso
   ok_actions          = local.alarme_aviso
 }
+
+# #550: o Verde recusou o token da produção por 6 dias (401) e ninguém soube. Cada consulta tenta até 3 vezes, então
+# o limite padrão (5 por hora) dispara com pouco mais de 1 consulta recusada. O aviso chega pelo tópico de avisos.
+resource "aws_cloudwatch_log_metric_filter" "verde_401_prod" {
+  count = var.alarmes_infra ? 1 : 0
+
+  name           = "verde-401-prod"
+  log_group_name = aws_cloudwatch_log_group.api_prod.name
+  pattern        = "{ $.evento = \"verde_chamada\" && $.status = 401 }"
+
+  metric_transformation {
+    name          = "Verde401"
+    namespace     = "MariaLanggraphPP/Prod"
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "verde_401_prod" {
+  count = var.alarmes_infra ? 1 : 0
+
+  alarm_name          = "Verde recusando o token da produção (401)"
+  alarm_description   = "Mais de ${var.alarme_verde_401_por_hora} respostas 401 do Verde em 1 hora na produção: o token pode ter sido invalidado. Confira o token (GET /autenticacao/token/status) e o workflow verificar-token-verde. Logs: filter evento = 'verde_chamada' and status = 401."
+  namespace           = "MariaLanggraphPP/Prod"
+  metric_name         = "Verde401"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.alarme_verde_401_por_hora
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarme_aviso
+  ok_actions          = local.alarme_aviso
+
+  depends_on = [aws_cloudwatch_log_metric_filter.verde_401_prod]
+}
