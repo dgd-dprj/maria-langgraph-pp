@@ -59,12 +59,15 @@ def test_a_task_pode_chamar_o_qwen_e_a_volta_atras_para_o_ministral_14b() -> Non
 
 
 def test_alarmes_de_infra_da_producao_avisam_na_entrada_e_na_volta() -> None:
-    """#583: sem tarefa, pouco espaço e CPU alta no banco publicam no tópico de avisos nos dois sentidos."""
+    """#583 e #550: sem tarefa, pouco espaço e CPU alta no banco e 401 do Verde publicam no tópico de avisos nos dois sentidos."""
     alarmes = _texto("alarmes.tf")
     blocos = re.findall(r'resource "aws_cloudwatch_metric_alarm" "(\w+)"', alarmes)
-    assert blocos == ["prod_sem_tarefa", "banco_pouco_espaco", "banco_cpu_alta"]
-    assert alarmes.count("alarm_actions       = local.alarme_aviso") == 3
-    assert alarmes.count("ok_actions          = local.alarme_aviso") == 3
+    assert blocos == ["prod_sem_tarefa", "banco_pouco_espaco", "banco_cpu_alta", "verde_401_prod"]
+    assert alarmes.count("alarm_actions       = local.alarme_aviso") == 4
+    assert alarmes.count("ok_actions          = local.alarme_aviso") == 4
+    # #550: o filtro lê só o 401 do Verde no log da produção (nunca o do release).
+    assert 'pattern        = "{ $.evento = \\"verde_chamada\\" && $.status = 401 }"' in alarmes
+    assert "aws_cloudwatch_log_group.api_prod.name" in alarmes
     assert "aws_ecs_service.api_prod.name" in alarmes and "api-release" not in alarmes
 
 
