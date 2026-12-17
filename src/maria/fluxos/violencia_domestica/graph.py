@@ -51,6 +51,7 @@ from maria.integracoes.verde import (
 from maria.integracoes.verde import consultar_cep as consultar_cep_verde
 from maria.integracoes.verde import consultar_processo as consultar_processo_verde
 from maria.shared import _js
+from maria.shared.andamento_processo import montar_texto_andamento
 from maria.shared.contexto import contexto_atual
 from maria.shared.logger import logger
 from maria.shared.respostas import resposta_eh_sim
@@ -261,6 +262,61 @@ def depois_de_pergunta_tentar_processo(state: ViolenciaDomesticaState) -> str:
 async def processo_informado(state: ViolenciaDomesticaState) -> Atualizacao:
     """#706/#724: número de processo informado vale como RO (órgão competente e encaminhamento urgente), sem perguntar."""
     return {"temRegistroOcorrencia": True, "registroPorProcesso": True}
+
+
+# #738: o andamento sai numa pergunta própria (sim/não), logo depois do número, porque a Tykhe só mostra a `resposta` de
+# pergunta e não a `mensagemFinal` da violência doméstica concluída. Se a consulta ainda segue em segundo plano (#635),
+# espera até este prazo (a Tykhe aceita 70 s; o corte do CloudFront é 30 s e a consulta já esperou 6 s).
+PRAZO_ANDAMENTO_PROCESSO_S = 14.0
+TEXTO_DUVIDA_ANDAMENTO = "Você tem alguma dúvida sobre o andamento do processo?"
+MENSAGEM_DUVIDA_ANDAMENTO = "Vou encaminhar seu atendimento para um atendente humano esclarecer sua dúvida."
+
+
+async def preparar_andamento_processo(state: ViolenciaDomesticaState) -> Atualizacao:
+    """#738: o texto do andamento, esperando um pouco a consulta que ficou em segundo plano. Se ela não terminar no
+    prazo, fica pendente para o `concluir` (#635) e o fluxo segue sem a pergunta."""
+    dados = state.get("dadosProcesso")
+    if not _js.verdadeiro(state.get("consultaProcessoPendente")):
+        return {"andamentoProcesso": montar_texto_andamento(dados, state.get("numeroProcesso"))}
+    chat_id = contexto_atual().get("chatId")
+    achada = _consultas_processo.get(chat_id) if isinstance(chat_id, str) else None
+    if not isinstance(chat_id, str) or achada is None:
+        return {"andamentoProcesso": ""}
+    tarefa = achada[0]
+    feitas, _ = await asyncio.wait({tarefa}, timeout=PRAZO_ANDAMENTO_PROCESSO_S)
+    if tarefa not in feitas:
+        logger.warn(
+            "[violencia-domestica] consulta do processo não terminou a tempo do andamento",
+            **contexto_atual(),
+            evento="processo_consulta_demorou",
+        )
+        return {"andamentoProcesso": ""}
+    _consultas_processo.pop(chat_id, None)
+    dados = tarefa.result()
+    return {
+        "dadosProcesso": dados,
+        "consultaProcessoPendente": False,
+        "andamentoProcesso": montar_texto_andamento(dados, state.get("numeroProcesso")),
+    }
+
+
+def depois_de_preparar_andamento(state: ViolenciaDomesticaState) -> str:
+    return "perguntarDuvida" if state.get("andamentoProcesso") else "seguir"
+
+
+async def pedir_duvida_andamento(state: ViolenciaDomesticaState) -> Atualizacao:
+    resposta: str = interrupt(
+        {"pergunta": f"{state.get('andamentoProcesso')}\n\n{TEXTO_DUVIDA_ANDAMENTO}", "tipo": "sim_nao", "opcoes": ["Sim", "Não"]}
+    )
+    return {"temDuvidaAndamento": resposta_eh_sim(resposta)}
+
+
+def depois_de_duvida_andamento(state: ViolenciaDomesticaState) -> str:
+    return "duvida" if _js.verdadeiro(state.get("temDuvidaAndamento")) else "seguir"
+
+
+async def duvida_andamento(state: ViolenciaDomesticaState) -> Atualizacao:
+    return {"statusFinal": "handoff_humano", "motivoHandoff": "duvida_andamento_processo", "mensagemFinal": MENSAGEM_DUVIDA_ANDAMENTO}
 
 
 async def preparar_pergunta_tem_ro(state: ViolenciaDomesticaState) -> Atualizacao:
@@ -480,6 +536,9 @@ _construtor.add_node("perguntaTentarNovamenteProcesso", pergunta_tentar_novament
 _construtor.add_node("prepararPerguntaTemRO", preparar_pergunta_tem_ro)
 _construtor.add_node("pedirTemRO", pedir_tem_ro)
 _construtor.add_node("processoInformado", processo_informado)
+_construtor.add_node("prepararAndamentoProcesso", preparar_andamento_processo)
+_construtor.add_node("pedirDuvidaAndamento", pedir_duvida_andamento)
+_construtor.add_node("duvidaAndamento", duvida_andamento)
 _construtor.add_node("identificarAssistido", subgrafo_identificar_assistido)
 _construtor.add_node("cadastroPessoa", subgrafo_cadastro_pessoa)
 _construtor.add_node("falhaCadastro", falha_cadastro)
@@ -516,7 +575,16 @@ _construtor.add_conditional_edges(
     depois_de_consultar_processo,
     {"processoInformado": "processoInformado", "tentarNovamente": "prepararPerguntaTentarNovamenteProcesso"},
 )
-_construtor.add_edge("processoInformado", "identificarAssistido")
+_construtor.add_edge("processoInformado", "prepararAndamentoProcesso")
+_construtor.add_conditional_edges(
+    "prepararAndamentoProcesso",
+    depois_de_preparar_andamento,
+    {"perguntarDuvida": "pedirDuvidaAndamento", "seguir": "identificarAssistido"},
+)
+_construtor.add_conditional_edges(
+    "pedirDuvidaAndamento", depois_de_duvida_andamento, {"duvida": "duvidaAndamento", "seguir": "identificarAssistido"}
+)
+_construtor.add_edge("duvidaAndamento", END)
 _construtor.add_edge("prepararPerguntaTentarNovamenteProcesso", "perguntaTentarNovamenteProcesso")
 _construtor.add_conditional_edges(
     "perguntaTentarNovamenteProcesso",

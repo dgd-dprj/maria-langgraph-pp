@@ -4,6 +4,9 @@ Roda como passo do `terraform-drift.yml` depois do `plan -detailed-exitcode`: l�
 (`terraform show -json`), conta os recursos que mudariam e publica. Plan limpo (código 0) não avisa. A mensagem leva só
 contagens por ação e o endereço dos recursos **sem a chave entre colchetes** (que pode ser um e-mail), nunca valores do plano.
 Falhar aqui nunca muda o resultado do job.
+
+#728: quando o apply da staging espera aprovação (`APPLY_ESPERANDO`, o link da execução), a diferença é o que a
+promoção trouxe e ainda não foi aplicado: o aviso diz isso, com o link para aprovar, e não "drift".
 """
 
 import json
@@ -40,8 +43,16 @@ def resumir(plano: dict[str, Any]) -> tuple[Counter[str], list[str]]:
     return contagem, enderecos
 
 
-def montar_aviso(codigo: str, plano: dict[str, Any] | None, link: str) -> dict[str, Any] | None:
-    """`None` quando não há o que avisar (plan sem mudança)."""
+def _dia(instante: str) -> str:
+    """'2026-12-14T15:16:06Z' -> '14/12'; vazio se não der para ler."""
+    try:
+        return f"{instante[8:10]}/{instante[5:7]}" if len(instante) >= 10 and instante[4] == "-" else ""
+    except IndexError:
+        return ""
+
+
+def montar_aviso(codigo: str, plano: dict[str, Any] | None, link: str, esperando: str = "", desde: str = "") -> dict[str, Any] | None:
+    """`None` quando não há o que avisar (plan sem mudança). `esperando`: o link do apply da staging que espera aprovação."""
     if codigo == "0":
         return None
     if codigo != "2" or plano is None:
@@ -57,6 +68,20 @@ def montar_aviso(codigo: str, plano: dict[str, Any] | None, link: str) -> dict[s
     total = sum(contagem.values())
     partes = ", ".join(f"{contagem[a]} a {ACOES[a]}" for a in ACOES if contagem[a])
     extra = f" (+{len(enderecos) - LIMITE_DE_RECURSOS})" if len(enderecos) > LIMITE_DE_RECURSOS else ""
+    if esperando:
+        dia = _dia(desde)
+        return avisos.montar_mensagem(
+            origem="terraform",
+            titulo="Apply de SP esperando aprovação",
+            texto=(
+                f"Não é drift: a promoção para a staging{f' de {dia}' if dia else ''} trouxe {total} recurso(s) ({partes}), "
+                "e o apply espera a aprovação no environment infra-staging. Depois de aprovado, o aviso para."
+            ),
+            severidade="info",
+            ambiente="São Paulo",
+            dados={"Recursos": ", ".join(enderecos[:LIMITE_DE_RECURSOS]) + extra},
+            link=esperando,
+        )
     return avisos.montar_mensagem(
         origem="terraform",
         titulo="Drift no Terraform de SP",
@@ -83,7 +108,9 @@ def main(env: dict[str, str] | None = None) -> int:
             plano = lido if isinstance(lido, dict) else None
         except ValueError:
             plano = None
-    mensagem = montar_aviso(codigo, plano, env.get("URL_DA_EXECUCAO", ""))
+    mensagem = montar_aviso(
+        codigo, plano, env.get("URL_DA_EXECUCAO", ""), env.get("APPLY_ESPERANDO", ""), env.get("APPLY_ESPERANDO_DESDE", "")
+    )
     if mensagem is None:
         print("sem drift no Terraform de SP: nenhum aviso")
         return 0

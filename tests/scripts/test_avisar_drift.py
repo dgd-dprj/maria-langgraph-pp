@@ -46,6 +46,17 @@ def test_plan_com_mudanca_avisa_com_contagem_e_link_sem_valores() -> None:
     assert "valor-secreto" not in texto and "pessoa@exemplo.com" not in texto
 
 
+def test_apply_esperando_aprovacao_nao_e_drift() -> None:
+    # #728: a promoção trouxe o recurso e o apply espera aprovação; o aviso aponta para o apply, e não diz "drift".
+    apply = "https://github.com/dgd-dprj/maria-langgraph-pp/actions/runs/2"
+    m = montar_aviso("2", _plano(), EXECUCAO, apply, "2026-12-14T15:16:06Z")
+    assert m is not None and m["titulo"] == "Apply de SP esperando aprovação" and m["severidade"] == "info"
+    assert m["link"] == apply and "Não é drift" in m["texto"] and "de 14/12" in m["texto"]
+    assert "Drift" not in m["titulo"] and "valor-secreto" not in json.dumps(m)
+    sem_data = montar_aviso("2", _plano(), EXECUCAO, apply, "")
+    assert sem_data is not None and "staging trouxe" in sem_data["texto"]
+
+
 def test_plan_que_falha_avisa_como_erro() -> None:
     m = montar_aviso("1", None, EXECUCAO)
     assert m is not None and m["severidade"] == "erro" and "falhou" in m["titulo"]
@@ -64,6 +75,8 @@ def test_main_publica_so_com_drift_e_nao_derruba_se_a_publicacao_falha(tmp_path:
     env = {"AVISOS_TOPIC_ARN": TOPICO, "CODIGO_DO_PLAN": "2", "PLANO_JSON": str(arquivo), "URL_DA_EXECUCAO": EXECUCAO}
     assert main(env) == 0 and len(publicadas) == 1
     assert main({**env, "CODIGO_DO_PLAN": "0"}) == 0 and len(publicadas) == 1
+    assert main({**env, "APPLY_ESPERANDO": EXECUCAO}) == 0 and publicadas[-1]["titulo"] == "Apply de SP esperando aprovação"
+    publicadas.pop()
     assert main({"CODIGO_DO_PLAN": "2"}) == 0 and len(publicadas) == 1  # sem tópico
     monkeypatch.setattr(avisos, "publicar", lambda *_a, **_k: 255)
     assert main(env) == 1

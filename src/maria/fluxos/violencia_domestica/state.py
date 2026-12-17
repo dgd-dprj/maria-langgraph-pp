@@ -20,6 +20,7 @@ MotivoHandoffViolenciaDomestica = Literal[
     "assistido_nao_confirmado",
     "cpf_nao_encontrado",
     "falha_infra_verde",
+    "duvida_andamento_processo",
 ]
 
 
@@ -39,6 +40,9 @@ class ViolenciaDomesticaState(TypedDict, total=False):
     temRegistroOcorrencia: bool | None
     # #706: o RO não foi perguntado; o processo localizado o substitui.
     registroPorProcesso: bool | None
+    # #738: texto do andamento do processo (pergunta própria logo depois do número) e a resposta "tem dúvida?".
+    andamentoProcesso: str | None
+    temDuvidaAndamento: bool | None
     cpf: str | None
     dadosPessoa: DadosPessoa | None
     tentativasCpf: int | None

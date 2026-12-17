@@ -62,6 +62,12 @@ variable "bedrock_projeto_sentimento" {
   description = "ID do projeto do Bedrock `sentimento-zdr` (retenção zero, #712), por onde o classificador de sentimento chama o modelo. A task role do release pode invocar por ele (#714)."
 }
 
+variable "sentimento_zdr_ativo" {
+  type        = bool
+  default     = false
+  description = "Cria a política que deixa a task role do release invocar pelo projeto `sentimento-zdr` (#714). Desligada até 2027: a análise de sentimento fica só na develop (#717, #729). Ligar por PR, e o apply segue a esteira de staging."
+}
+
 variable "alerta_custo_ecr_emails" {
   description = "E-mails que recebem o alerta quando o custo mensal do ECR passar do limite (#544). Vazio = sem orçamento."
   type        = list(string)

@@ -44,8 +44,9 @@ def _verde_com_processo_lento(verde: TransporteFalso, liberar: asyncio.Event, st
 
 
 @pytest.fixture(autouse=True)
-def _sem_consultas_de_outros_testes() -> None:
+def _sem_consultas_de_outros_testes(monkeypatch: pytest.MonkeyPatch) -> None:
     grafo_pp._consultas_processo.clear()
+    monkeypatch.setattr(grafo_pp, "PRAZO_ANDAMENTO_PROCESSO_S", 0.0)  # #733: sem espera pelo andamento, como antes
 
 
 async def test_o_numero_nao_espera_o_verde_e_o_rg_e_perguntado_logo(verde_real: TransporteFalso) -> None:
