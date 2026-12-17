@@ -20,12 +20,14 @@ Vítima de violência doméstica buscando ajuda/proteção/encaminhamento juríd
           qualquer resultado da consulta (localizado, não localizado, em segundo plano/lento, desistiu do retry): vale como RO
           (`temRegistroOcorrencia: true`, encaminhamento urgente) e a mensagem final diz "Como você já tem um processo..."
           (sem citar Boletim)
-     ANDAMENTO (#733) → processo localizado com movimentos: o texto do andamento (assunto, órgão julgador e os 3 últimos
-          movimentos, data + `traducao` ou `titulo`, do mais recente ao mais antigo, até 200 caracteres cada) sai logo
-          depois do número, junto da pergunta seguinte ("Qual o seu CPF?"), uma vez só. Sem pergunta de CPF (CPF da Tykhe)
-          ou com a consulta ainda em segundo plano (#635), entra na mensagem final, antes do encaminhamento. Dúvida
-          sobre o andamento vai ao atendimento humano pela pergunta da Tykhe. Não localizado, sem movimentos ou erro:
-          nada muda, sem handoff novo. Nada do processo vai para log.
+     ANDAMENTO E DÚVIDA (#733, #738) → processo localizado com movimentos: logo depois do número, a Maria faz uma pergunta
+          sim/não com o andamento no formato "Detalhes do processo" (número só com dígitos, órgão responsável, assunto e as 3
+          últimas movimentações, da mais recente à mais antiga: data, título e a `traducao` do Verde, até 500 caracteres) e "Você tem alguma dúvida sobre o andamento do processo?".
+          Vale também com o CPF vindo da Tykhe, porque a Tykhe só mostra a `resposta` de pergunta, não a `mensagemFinal`
+          da VD concluída. Consulta ainda em segundo plano (#635): espera até 14 s pelo resultado.
+            sim → HANDOFF: duvida_andamento_processo        não → segue (passo 5)
+          Não localizado, sem movimentos, Verde mais lento que o prazo ou erro: sem a pergunta, sem handoff novo. Nada do
+          processo vai para log.
      não → pula pro passo 4 (o RO só é perguntado quando NÃO há número de processo)
 4. "Você já registrou o Boletim de Ocorrência (RO) na delegacia?"   (sim/não)
 5. [subgrafo `identificarAssistido`] "Qual o seu CPF?"   (texto — pulado se `cpf` já veio em dadosConhecidos)
@@ -78,6 +80,7 @@ A Tykhe consome este fluxo direto via `POST /atendimentos` com `flowId` explíci
 
 | Motivo | Quando |
 |---|---|
+| `duvida_andamento_processo` | Respondeu "Sim" a "Você tem alguma dúvida sobre o andamento do processo?" (#738). Mensagem: "Vou encaminhar seu atendimento para um atendente humano esclarecer sua dúvida." |
 | `nao_e_vitima` | Respondeu "não" na 1ª pergunta. |
 | `sem_orgao_disponivel` | Pessoa encontrada, mas o Verde não achou nenhum órgão pra ela (só acontece com RO:true — sem RO sempre tem fallback). Vem com `mensagemCrc` pronta do Verde ("...ligar 129"). **Com plantão vigente (issue #565, decisão do Felipe de 2026-11-26)**, se o órgão do plantão não atende a vítima e o Verde não mandou mensagem própria: em **dia útil** a mensagem transfere para um atendente humano, sem o 129; em **dia não útil** (sábado, domingo, feriado `Nacional` ou `Estadual` de `GET /feriado?data=dd/mm/aaaa`, sem município) ou se o Verde não responde o feriado, a mensagem manda ligar para o 129. O `status`, o `destino` e o motivo não mudam; o log leva `plantao_sem_orgao` com `diaUtil`. Sem plantão vigente, nada muda. |
 | `falha_cadastro` | Só no caminho `viaOrquestrador`: esgotou as 3 tentativas de CPF sem achar a pessoa **e** o cadastro novo no Verde (subgrafo `cadastroPessoa`, issue #171) também falhou — não confunde com `sem_orgao_disponivel` (que é pra pessoa já encontrada/cadastrada). |

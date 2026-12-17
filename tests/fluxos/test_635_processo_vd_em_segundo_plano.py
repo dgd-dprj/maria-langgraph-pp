@@ -39,6 +39,7 @@ def _prazos_curtos(monkeypatch: pytest.MonkeyPatch) -> None:
     grafo_vd._consultas_processo.clear()
     monkeypatch.setattr(grafo_vd, "PRAZO_INICIAL_PROCESSO_S", 0.05)
     monkeypatch.setattr(grafo_vd, "PRAZO_ESPERA_PROCESSO_S", 0.2)
+    monkeypatch.setattr(grafo_vd, "PRAZO_ANDAMENTO_PROCESSO_S", 0.05)  # #738: espera do andamento
 
 
 async def test_verde_lento_nao_segura_a_pergunta_do_ro_e_o_resultado_entra_no_concluir(verde_real: TransporteFalso) -> None:
