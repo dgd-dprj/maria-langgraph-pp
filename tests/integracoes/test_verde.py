@@ -557,6 +557,43 @@ async def test_17_logs_de_verde_chamada(verde_real: TransporteFalso, capsys: pyt
     assert "chatId" not in sucesso and "fluxoId" not in sucesso  # fora de um run, ausentes e não null
 
 
+async def test_708_campos_novos_e_contrato_do_verde_chamada(verde_real: TransporteFalso, capsys: pytest.CaptureFixture[str]) -> None:
+    """#708: só acrescenta campos. Os que o Visor e as consultas leem seguem com o mesmo nome e tipo."""
+    respostas = iter([httpx.Response(503), json_ok({"dados": {"id": 1}})])
+
+    async def tratar(_req: httpx.Request) -> httpx.Response:
+        return next(respostas)
+
+    verde_real.tratador = tratar
+    capsys.readouterr()
+    await verde.consultar_processo("1")
+    erro, sucesso = _linhas(capsys)
+    # Contrato antigo (não pode sumir nem mudar de tipo).
+    for linha in (erro, sucesso):
+        assert linha["evento"] == "verde_chamada" and linha["chamada"] == "processo"
+        assert isinstance(linha["duracaoMs"], int) and isinstance(linha["time"], int)
+        assert isinstance(linha["level"], int) and isinstance(linha["msg"], str)
+    assert erro["resultado"] == "nao_ok" and erro["tipoErro"] == "auth_ou_infra" and erro["status"] == 503
+    assert sucesso["resultado"] == "sucesso"
+    # Campos novos.
+    assert erro["classeResultado"] == "http_5xx" and erro["tentativa"] == 1
+    assert sucesso["classeResultado"] == "sucesso" and sucesso["status"] == 200 and sucesso["tentativa"] == 2
+    for linha in (erro, sucesso):
+        assert isinstance(linha["inicioMs"], int) and isinstance(linha["time"], int) and linha["inicioMs"] <= linha["time"]
+
+
+async def test_708_classe_timeout_e_conexao(verde_real: TransporteFalso, capsys: pytest.CaptureFixture[str]) -> None:
+    async def recusa(_req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("recusada")
+
+    verde_real.tratador = recusa
+    capsys.readouterr()
+    await verde.consultar_processo("1")
+    linhas = _linhas(capsys)
+    assert linhas and all(linha["classeResultado"] == "conexao" and "status" not in linha for linha in linhas)
+    assert [linha["tentativa"] for linha in linhas] == list(range(1, len(linhas) + 1))
+
+
 # --- 3.2.1 Leitura do corpo: POST fora do retry, GET dentro ----------------------------------
 
 
