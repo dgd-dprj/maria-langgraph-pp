@@ -40,9 +40,13 @@ def _extrair_texto_e_tokens(resposta: Any) -> tuple[str, int, int]:
     return texto, tokens_entrada, tokens_saida
 
 
-def _trecho_relevante(fonte: dict[str, Any], limiar_similaridade: float) -> bool:
-    """Aceita trechos acima do limiar vetorial ou recuperados por critério lexical explícito."""
-    return float(fonte["similaridade"]) >= limiar_similaridade or bool(fonte.get("achou_por_palavra", False))
+def _trecho_relevante(
+    fonte: dict[str, Any],
+    limiar_similaridade: float,
+    aceitar_match_lexical: bool = True,
+) -> bool:
+    """Aplica o limiar vetorial, com exceção lexical habilitada por modo."""
+    return float(fonte["similaridade"]) >= limiar_similaridade or (aceitar_match_lexical and bool(fonte.get("achou_por_palavra", False)))
 
 
 def _formatar_fontes(fontes_relevantes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -208,7 +212,7 @@ class ExplicadorVerde:
         inicio = time.perf_counter()
         consulta = criar_documento_de_mensagem(mensagem, endpoint, metodo, status_http)
         fontes = self.recuperador.buscar(consulta, limite=3)
-        fontes_relevantes = [fonte for fonte in fontes if _trecho_relevante(fonte, self.limiar_similaridade)]
+        fontes_relevantes = [fonte for fonte in fontes if _trecho_relevante(fonte, self.limiar_similaridade, aceitar_match_lexical=False)]
         if not fontes_relevantes:
             tempo_s = round(time.perf_counter() - inicio, 4)
             return {

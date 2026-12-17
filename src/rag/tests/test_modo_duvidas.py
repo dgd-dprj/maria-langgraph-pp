@@ -311,7 +311,7 @@ class TestModoDuvidasECoexistenciaVerde(unittest.TestCase):
         self.assertEqual(resultado["fontes"][0]["similaridade"], 0.18)
         self.assertTrue(resultado["fontes"][0]["achou_por_palavra"])
 
-    def test_modo_verde_aceita_trecho_achado_por_palavra_preservando_similaridade_real(self) -> None:
+    def test_modo_verde_nao_deixa_match_lexical_ignorar_limiar(self) -> None:
         trecho_verde = {
             "id": "get-integra-cep-trecho-1",
             "conteudo": "Endpoint: GET /integra/cep/{codigoCep}\nResposta HTTP 400: CEP inválido.",
@@ -322,19 +322,14 @@ class TestModoDuvidasECoexistenciaVerde(unittest.TestCase):
             "similaridade": 0.19,
             "achou_por_palavra": True,
         }
-        explicador, _, _ = self._criar_explicador(
-            [trecho_verde],
-            [
-                _MensagemFalsa("O CEP informado foi recusado pela validação do sistema Verde.", input_tokens=300, output_tokens=16),
-            ],
-        )
+        explicador, _, modelo = self._criar_explicador([trecho_verde], [])
 
         resultado = explicador.explicar_verde("CEP inválido", endpoint="/integra/cep/{codigoCep}", metodo="GET", status_http=400)
 
-        self.assertEqual(resultado["acao"], "respondeu")
-        self.assertEqual(resultado["similaridade"], 0.19)
-        self.assertEqual(resultado["fontes"][0]["similaridade"], 0.19)
-        self.assertTrue(resultado["fontes"][0]["achou_por_palavra"])
+        self.assertEqual(resultado["acao"], "recusou")
+        self.assertEqual(resultado["explicacao"], RECUSA_PADRAO_VERDE)
+        self.assertEqual(resultado["fontes"], [])
+        self.assertEqual(len(modelo.prompts), 0)
 
 
 if __name__ == "__main__":
