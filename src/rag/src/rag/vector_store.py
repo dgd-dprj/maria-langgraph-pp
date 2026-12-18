@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Any, cast
 
@@ -11,6 +12,16 @@ from psycopg_pool import ConnectionPool
 
 from .base import Documento
 from .catalogo import CandidatoCatalogo, normalizar_texto
+
+
+def _termos_tsquery_portugues(consulta: str) -> str:
+    """Extrai termos seguros para to_tsquery('portuguese', ...) preservando acentos do texto."""
+    tokens = re.findall(r"[a-z0-9áàâãäéèêëíìîïóòôõöúùûüç]+", consulta.casefold())
+    vistos: list[str] = []
+    for token in tokens:
+        if len(token) >= 2 and token not in vistos:
+            vistos.append(token)
+    return " | ".join(vistos)
 
 
 class ArmazenamentoVetorial:
@@ -47,6 +58,10 @@ class ArmazenamentoVetorial:
             conexao.execute(
                 "CREATE INDEX IF NOT EXISTS rag_documentos_swagger_embedding_idx "
                 "ON rag_documentos_swagger USING hnsw (embedding vector_cosine_ops)"
+            )
+            conexao.execute(
+                "CREATE INDEX IF NOT EXISTS rag_documentos_swagger_lexical_idx "
+                "ON rag_documentos_swagger USING gin (to_tsvector('portuguese', conteudo))"
             )
             conexao.execute(
                 """
@@ -140,34 +155,29 @@ class ArmazenamentoVetorial:
     def buscar_lexical(
         self,
         embedding: Sequence[float],
-        termos: Sequence[str],
+        consulta: str,
         limite: int = 15,
     ) -> list[dict[str, Any]]:
-        """Busca trechos por ocorrência lexical (sem acento) ordenada por cobertura de termos e proximidade."""
-        termos_limpos = [termo.strip() for termo in termos if termo.strip()]
-        if not termos_limpos:
+        """Busca trechos com to_tsvector('portuguese', conteudo) e índice GIN, preservando a similaridade vetorial real."""
+        consulta_ou = _termos_tsquery_portugues(consulta)
+        if not consulta_ou:
             return []
         vetor = "[" + ",".join(str(float(valor)) for valor in embedding) + "]"
-        padroes = [f"%{termo}%" for termo in termos_limpos]
-        soma_hits = " + ".join(
-            "(CASE WHEN translate(lower(conteudo), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc') LIKE %s THEN 1 ELSE 0 END)"
-            for _ in padroes
-        )
-        condicao_ou = " OR ".join(
-            "translate(lower(conteudo), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc') LIKE %s" for _ in padroes
-        )
-        sql = f"""
-            SELECT id, conteudo, fonte, endpoint, metodo, assunto,
-                   1 - (embedding <=> %s::vector) AS similaridade,
-                   ({soma_hits}) AS hits_lexicais
-            FROM rag_documentos_swagger
-            WHERE {condicao_ou}
-            ORDER BY hits_lexicais DESC, embedding <=> %s::vector
+        sql = """
+            WITH busca AS (
+                SELECT to_tsquery('portuguese', %s) AS termos
+            )
+            SELECT doc.id, doc.conteudo, doc.fonte, doc.endpoint, doc.metodo, doc.assunto,
+                   1 - (doc.embedding <=> %s::vector) AS similaridade,
+                   ts_rank_cd(to_tsvector('portuguese', doc.conteudo), busca.termos) AS relevancia_lexical
+            FROM rag_documentos_swagger AS doc
+            CROSS JOIN busca
+            WHERE to_tsvector('portuguese', doc.conteudo) @@ busca.termos
+            ORDER BY relevancia_lexical DESC, doc.embedding <=> %s::vector
             LIMIT %s
         """
-        parametros: list[Any] = [vetor, *padroes, *padroes, vetor, limite]
         with self._pool.connection() as conexao:
-            linhas = conexao.execute(sql, parametros).fetchall()
+            linhas = conexao.execute(sql, (consulta_ou, vetor, vetor, limite)).fetchall()
         return [dict(linha) for linha in linhas]
 
     def hashes_catalogo_existentes(self) -> dict[str, str]:
