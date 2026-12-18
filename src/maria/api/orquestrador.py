@@ -53,6 +53,7 @@ from maria.shared._js import AUSENTE
 from maria.shared.atendimentos_db import AtendimentosStore, obter_atendimentos_store
 from maria.shared.pendentes_db import Situacao, obter_pendentes_store
 from maria.shared.redirecionamentos_db import registrar_redirecionamento
+from maria.shared.tokens_acumulados import TokensGastos
 from maria.shared.trava import trava
 
 MENSAGEM_NAO_IDENTIFICADO = (
@@ -83,6 +84,16 @@ def id_usuario_do_corpo(corpo: dict[str, Any]) -> str | None:
         return None
     valor = valor.strip()
     return valor if 0 < len(valor) <= TAMANHO_MAXIMO_ID_USUARIO else None
+
+
+def _campos_tokens_rodada(tokens_rodada: TokensGastos | None) -> dict[str, Any]:
+    """Campos de tokens da rodada para os eventos de log do orquestrador (#340).
+
+    Sem medição (None), omite ambos: rodada com IA nunca registra zero.
+    """
+    if tokens_rodada is None:
+        return {}
+    return {"tokensGastos": tokens_rodada, "tokensGastosTotal": tokens_rodada["total"]}
 
 
 def _resposta_redirecionada(chat_id: str, tipo: TipoTykhe, tokens_gastos: Any) -> dict[str, Any]:
@@ -155,6 +166,7 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             status="concluido",
             destino="tykhe",
             tipoCaso="outros",
+            tokensGastos={"input": 0, "output": 0, "total": 0},
             tokensGastosTotal=0,
         )
         await registrar_redirecionamento("outros")
@@ -193,7 +205,7 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             evento="orquestrador_pergunta_enviada",
             status="em_andamento",
             tipoResposta=_js.opt(interrupt, "tipo"),
-            tokensGastosTotal=tokens_rodada,
+            **_campos_tokens_rodada(tokens_rodada),
             rodada=rodada,
             **({} if etapa is AUSENTE else {"etapa": etapa}),
             # #633: a pergunta pronta do relato vago, sem IA. Só o motivo, nunca a mensagem.
@@ -236,7 +248,7 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             status="concluido",
             destino="tykhe",
             tipoCaso="outros",
-            tokensGastosTotal=tokens_rodada,
+            **_campos_tokens_rodada(tokens_rodada),
             rodada=rodada,
             **no_log_pendentes,
             **({"relatoVago": resultado["relatoVago"]} if resultado.get("relatoVago") else {}),
@@ -255,7 +267,7 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
             status="concluido",
             destino="tykhe",
             tipoCaso=tipo.tipo_caso,
-            tokensGastosTotal=tokens_rodada,
+            **_campos_tokens_rodada(tokens_rodada),
             rodada=rodada,
             **no_log_pendentes,
             # #553: o atalho por palavra decidiu, sem IA. Só o motivo, nunca a mensagem.
@@ -284,7 +296,7 @@ async def _post_orquestrador(ctx: Contexto) -> Resposta:
         chatId=chat_id,
         evento="orquestrador_fluxo_identificado",
         flowId=flow_id,
-        tokensGastosTotal=tokens_rodada,
+        **_campos_tokens_rodada(tokens_rodada),
         rodada=rodada,
         **no_log_pendentes,
         # #553: o atalho por palavra decidiu, sem IA. Só o motivo, nunca a mensagem.

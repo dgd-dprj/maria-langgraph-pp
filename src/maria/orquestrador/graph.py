@@ -108,6 +108,21 @@ def _delta_tokens(resultado: Any) -> TokensGastos:
     }
 
 
+def _tokens_da_chamada(resultado: Any) -> TokensGastos | None:
+    """Tokens medidos nesta chamada de IA (#34, #340). Sem medição, devolve None (nunca zero)."""
+    entrada = resultado.get("tokensEntrada")
+    saida = resultado.get("tokensSaida")
+    total = resultado.get("tokensTotal")
+    if entrada is None and saida is None and total is None:
+        return None
+    inp = cast(int, _js.coalesce(entrada, 0))
+    out = cast(int, _js.coalesce(saida, 0))
+    tot = total if isinstance(total, int) else inp + out
+    if inp == 0 and out == 0 and tot == 0:
+        return None
+    return {"input": inp, "output": out, "total": tot}
+
+
 # Issue #419 (decisão do Ícaro, 2026-11-05): quando os candidatos são só estes dois, o orquestrador não pergunta
 # nada e segue direto para o fluxo desenhado com o NUDECON (a cirurgia pelo SUS não tem pergunta própria).
 # A chave é o conjunto de ids (a ordem não importa); o valor é o fluxo escolhido.
@@ -154,7 +169,7 @@ async def classificar(state: OrquestradorState) -> dict[str, Any]:
     # soma; aqui vai só o DELTA desta chamada.
     classificado = {
         "candidatosRestantes": plausiveis,
-        "tokensGastosRodada": resultado.get("tokensTotal"),
+        "tokensGastosRodada": _tokens_da_chamada(resultado),
         "tokensGastosConversa": _delta_tokens(resultado),
         **limpar,
     }
@@ -186,13 +201,14 @@ def conducao_ligada() -> bool:
 
 
 def _com_tokens_da_leitura(resultado: dict[str, Any], lido: LeituraNaHora | None) -> dict[str, Any]:
-    """Soma os tokens da leitura da emoção aos da rodada e da conversa (#34)."""
+    """Soma os tokens da leitura da emoção aos da rodada e da conversa (#34, #340)."""
     if lido is None or lido.tokens_entrada + lido.tokens_saida == 0:
         return {}
     total = lido.tokens_entrada + lido.tokens_saida
+    tokens_leitura: TokensGastos = {"input": lido.tokens_entrada, "output": lido.tokens_saida, "total": total}
     delta = resultado.get("tokensGastosConversa") or {"input": 0, "output": 0, "total": 0}
     return {
-        "tokensGastosRodada": somar_tokens_rodada(resultado.get("tokensGastosRodada"), total),
+        "tokensGastosRodada": somar_tokens_rodada(resultado.get("tokensGastosRodada"), tokens_leitura),
         "tokensGastosConversa": {
             "input": delta["input"] + lido.tokens_entrada,
             "output": delta["output"] + lido.tokens_saida,
@@ -382,7 +398,7 @@ async def _classificar_por_necessidades(
     resultado = await classificar_necessidades(texto_para_classificacao(state), pool)
     por_id: dict[str, CandidatoOrquestrador] = {c["id"]: c for c in catalogo_completo}
     fila = _fila.montar_fila(resultado["necessidades"])
-    tokens = {"tokensGastosRodada": resultado.get("tokensTotal"), "tokensGastosConversa": _delta_tokens(resultado)}
+    tokens = {"tokensGastosRodada": _tokens_da_chamada(resultado), "tokensGastosConversa": _delta_tokens(resultado)}
     if len(fila) >= 2:
         return {"fila": fila, **tokens}
     if len(resultado["idsEmAmbiguidade"]) >= 2:
@@ -475,12 +491,18 @@ async def buscar_pergunta_real_compartilhada(candidatos: list[CandidatoOrquestra
     return primeira["textoPergunta"] if todas_iguais else None
 
 
-def somar_tokens_rodada(a: int | None, b: int | None) -> int | None:
-    """undefined + undefined = undefined ("não sei", não "custou 0"); só soma
-    quando pelo menos 1 dos 2 lados teve chamada de IA (issue #34)."""
+def somar_tokens_rodada(a: TokensGastos | None, b: TokensGastos | None) -> TokensGastos | None:
+    """None + None = None ("não medido", não "custou 0"); só soma quando
+    pelo menos 1 dos 2 lados teve medição (issues #34, #340)."""
     if a is None and b is None:
         return None
-    return cast(int, _js.coalesce(a, 0)) + cast(int, _js.coalesce(b, 0))
+    base_a = a or {"input": 0, "output": 0, "total": 0}
+    base_b = b or {"input": 0, "output": 0, "total": 0}
+    return {
+        "input": base_a["input"] + base_b["input"],
+        "output": base_a["output"] + base_b["output"],
+        "total": base_a["total"] + base_b["total"],
+    }
 
 
 async def preparar_pergunta_desambiguacao(state: OrquestradorState) -> dict[str, Any]:
@@ -498,7 +520,7 @@ async def preparar_pergunta_desambiguacao(state: OrquestradorState) -> dict[str,
     return {
         # Chave ausente no retorno da IA é o undefined de develop: grava None.
         "perguntaAtualTexto": resultado.get("pergunta"),
-        "tokensGastosRodada": somar_tokens_rodada(state.get("tokensGastosRodada"), resultado.get("tokensTotal")),
+        "tokensGastosRodada": somar_tokens_rodada(state.get("tokensGastosRodada"), _tokens_da_chamada(resultado)),
         "tokensGastosConversa": _delta_tokens(resultado),
     }
 
@@ -543,7 +565,7 @@ async def pedir_desambiguacao(state: OrquestradorState) -> dict[str, Any]:
         "resumoRelato": resultado.get("resumo"),
         "ultimaResposta": resposta,
         "rodada": nova_rodada,
-        "tokensGastosRodada": somar_tokens_rodada(state.get("tokensGastosRodada"), resultado.get("tokensTotal")),
+        "tokensGastosRodada": somar_tokens_rodada(state.get("tokensGastosRodada"), _tokens_da_chamada(resultado)),
         "tokensGastosConversa": _delta_tokens(resultado),
         **pronta,
         **limpar_botoes,

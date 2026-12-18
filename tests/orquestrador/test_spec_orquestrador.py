@@ -189,7 +189,7 @@ async def test_3_pergunta_do_banco_nao_apaga_os_tokens_do_classificar(modelo: Mo
     r = await c.iniciar()
     assert pergunta(r) == {"pergunta": "O ATENDIMENTO É PARA:", "tipo": "texto"}
     estado = await c.estado()
-    assert estado["tokensGastosRodada"] == 18
+    assert estado["tokensGastosRodada"] == {"input": 11, "output": 7, "total": 18}
     assert estado["tokensGastosConversa"] == {"input": 11, "output": 7, "total": 18}
     assert modelo.textos_desambiguados == []
 
@@ -200,7 +200,7 @@ async def test_3_tokens_da_rodada_somam_classificacao_e_desambiguacao(modelo: Mo
     c = Conversa()
     await c.iniciar()
     estado = await c.estado()
-    assert estado["tokensGastosRodada"] == 21
+    assert estado["tokensGastosRodada"] == {"input": 12, "output": 9, "total": 21}
     assert estado["tokensGastosConversa"] == {"input": 12, "output": 9, "total": 21}
 
 

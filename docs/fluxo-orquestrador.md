@@ -108,6 +108,14 @@ O fluxo **Problemas com plano de saúde** (NUDECON, #329) está em teste (#324):
 - **Com a IA de verdade,** os cenários H1 a H6 estão em `tests/integracao/ia/test_classificacao_plano_saude.py` (marcador `integracao`, rodado à mão).
 - **Futuro:** as outras negativas do plano e, se o NUDECON confirmar, reajuste e cancelamento entram no orquestrador depois de validadas. Ao ampliar, mudam juntos a descrição do fluxo (`src/maria/fluxos/__init__.py`), a troca em `tipos_tykhe.py` e os casos "plano-fora" do teste de integração. No bridge do WhatsApp (sem Tykhe por trás), `redirecionado` encerra a conversa com uma orientação fixa (aplicativo Defensoria RJ ou 129).
 
+## Logs do orquestrador (#340)
+
+Os quatro eventos de log do orquestrador (`orquestrador_pergunta_enviada`, `orquestrador_finalizado_sem_fluxo`, `orquestrador_redirecionado` e `orquestrador_fluxo_identificado`) registram o gasto da rodada dividido no mesmo formato de `atendimento_finalizado`:
+
+- **`tokensGastos`**: `{input, output, total}` com a soma de entrada e de saída das chamadas de IA daquela rodada (`input + output = total`).
+- **`tokensGastosTotal`**: mantido igual a `tokensGastos.total` por compatibilidade com o painel financeiro até a migração para `tokensGastos`.
+- **Sem medição / sem IA (decisão de 2026-11-18)**: uma rodada que chama a IA nunca registra zero — se os tokens não forem capturados, ambos os campos ficam ausentes. Rodadas sem IA por atalho, pergunta pronta ou pergunta compartilhada do banco também omitem os campos. A única rodada que registra zero verdadeiro (`{"input": 0, "output": 0, "total": 0}` e `tokensGastosTotal: 0`) é a mensagem em branco (#303, `orquestrador_finalizado_sem_fluxo`).
+
 ## Contrato HTTP (resumo — ver `docs/contrato-tykhe.md` pro genérico)
 
 - 1ª chamada: `{ chatId, mensagem }`.
