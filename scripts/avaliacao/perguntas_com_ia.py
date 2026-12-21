@@ -47,9 +47,10 @@ REGIAO_PRODUCAO = "sa-east-1"
 PRECO_ENTRADA, PRECO_SAIDA = 1.10, 5.50
 TETO_PADRAO_USD = 0.30
 
-# Estimativa conservadora: 3 caracteres por token (o português dá perto de 4), mais o que a ferramenta acrescenta.
+# Estimativa conservadora: 3 caracteres por token, mais o que a ferramenta acrescenta. Calibrada na 1ª execução
+# (2026-12-21, Qwen3 VL 235B): de 1.029 a 1.041 tokens de entrada e até 17 de saída por chamada do parentesco.
 CARACTERES_POR_TOKEN = 3
-TOKENS_FIXOS_POR_CHAMADA = 150
+TOKENS_FIXOS_POR_CHAMADA = 350
 TOKENS_SAIDA_POR_CHAMADA = 40
 SIMULTANEAS = 4
 
