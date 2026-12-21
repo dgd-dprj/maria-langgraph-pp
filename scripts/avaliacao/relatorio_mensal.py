@@ -11,7 +11,8 @@ Uso (na pasta maria-langgraph-pp, com credencial da AWS que leia o CloudWatch Lo
 Datas no horário de Brasília. Saída em Markdown, para colar na #750 ou no Visor.
 
 LGPD: as consultas só agregam. Nenhuma lê `@message`, e o `chatId` só aparece no meio da conta de "onde param"
-(para juntar os eventos de uma conversa), nunca na saída.
+(para juntar os eventos de uma conversa), nunca na saída: cada consulta declara as colunas que pode devolver, e uma
+coluna fora dessa lista (um `chatId` com outro nome, por exemplo) interrompe o relatório.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import argparse
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -41,23 +43,39 @@ EVENTOS_DE_RESPOSTA = (
 )
 _LISTA = ", ".join(f'"{e}"' for e in EVENTOS_DE_RESPOSTA)
 
-CONSULTAS: dict[str, tuple[str, str]] = {
-    "desfechos": (
+
+@dataclass(frozen=True)
+class Consulta:
+    titulo: str
+    texto: str
+    colunas: frozenset[str]  # as únicas colunas que a saída pode ter
+    observacao: str = ""
+
+
+CONSULTAS: dict[str, Consulta] = {
+    "desfechos": Consulta(
         "Como os atendimentos terminaram",
         'filter evento = "atendimento_finalizado" '
         "| stats count(*) as atendimentos by fluxoId, statusFinal, motivoHandoff | sort atendimentos desc",
+        frozenset({"atendimentos", "fluxoId", "statusFinal", "motivoHandoff"}),
     ),
-    "respostas": (
+    "respostas": Consulta(
         "Como a Maria leu as respostas: recusas e leituras sem IA (por tipo, sem o texto)",
+        # `cpf_digito_invalido` vem da pessoa presa e do plano de saúde (o fluxoId separa); ele loga `tentativa`, e
+        # `parentesco_fora_da_lista` loga `motivo` (fora_da_lista ou tipo_errado), nunca o valor.
         f"filter evento in [{_LISTA}] "
-        "| stats count(*) as vezes by evento, tipo, recusa, vez, temLetra, digitos > 0 as comNumero | sort vezes desc",
+        "| stats count(*) as vezes by evento, fluxoId, tipo, recusa, vez, tentativa, motivo, temLetra, "
+        "digitos > 0 as comNumero | sort vezes desc",
+        frozenset({"vezes", "evento", "fluxoId", "tipo", "recusa", "vez", "tentativa", "motivo", "temLetra", "comNumero"}),
     ),
-    "onde_param": (
+    "onde_param": Consulta(
         "Conversas sem desfecho: o último evento antes de a pessoa parar",
         'filter ispresent(chatId) and ispresent(evento) and evento not in ["pergunta_enviada", "resposta_recebida"] '
         '| stats latest(evento) as ultimoEvento, sum(evento = "atendimento_finalizado") as fim, '
         'sum(evento = "atendimento_criado") as criado by chatId '
         "| filter fim = 0 and criado > 0 | stats count(*) as conversas by ultimoEvento | sort conversas desc",
+        frozenset({"conversas", "ultimoEvento"}),
+        observacao="Conta também as conversas que ainda estavam em andamento no fim do período (as do último dia).",
     ),
 }
 
@@ -77,8 +95,8 @@ def ler_data(texto: str) -> datetime:
 Executor = Callable[[str, str, datetime, datetime], list[dict[str, str]]]
 
 
-def executar_no_cloudwatch(log_group: str, consulta: str, inicio: datetime, fim: datetime) -> list[dict[str, str]]:
-    logs = boto3.client("logs", region_name=REGIAO)
+def executar_no_cloudwatch(log_group: str, consulta: str, inicio: datetime, fim: datetime, logs: Any = None) -> list[dict[str, str]]:
+    logs = logs or boto3.client("logs", region_name=REGIAO)
     consulta_id = logs.start_query(
         logGroupName=log_group, startTime=int(inicio.timestamp()), endTime=int(fim.timestamp()), queryString=consulta
     )["queryId"]
@@ -92,12 +110,13 @@ def executar_no_cloudwatch(log_group: str, consulta: str, inicio: datetime, fim:
     return [{c["field"]: c["value"] for c in linha if c["field"] != "@ptr"} for linha in resposta["results"]]
 
 
-def tabela(linhas: list[dict[str, str]]) -> str:
+def tabela(linhas: list[dict[str, str]], permitidas: frozenset[str]) -> str:
     if not linhas:
         return "_nenhum registro no período_"
     colunas = list(dict.fromkeys(campo for linha in linhas for campo in linha))
-    if "chatId" in colunas:  # trava: o chatId nunca sai no relatório
-        raise ValueError("a consulta devolveu chatId; o relatório só leva contagens")
+    fora = [c for c in colunas if c not in permitidas]
+    if fora:  # trava: o relatório só leva as colunas declaradas (nunca o chatId, com qualquer nome)
+        raise ValueError(f"a consulta devolveu colunas não declaradas ({', '.join(fora)}); o relatório só leva contagens")
     saida = ["| " + " | ".join(colunas) + " |", "|" + "---|" * len(colunas)]
     saida += ["| " + " | ".join(linha.get(c, "") for c in colunas) + " |" for linha in linhas]
     return "\n".join(saida)
@@ -109,8 +128,11 @@ def montar_relatorio(ambiente: str, inicio: datetime, fim: datetime, executar: E
         "",
         f"De {inicio:%d/%m/%Y %H:%M} a {fim:%d/%m/%Y %H:%M} (Brasília). Só contagens, sem o que a pessoa escreveu.",
     ]
-    for titulo, consulta in CONSULTAS.values():
-        partes += ["", f"### {titulo}", "", tabela(executar(LOG_GROUPS[ambiente], consulta, inicio, fim))]
+    for consulta in CONSULTAS.values():
+        partes += ["", f"### {consulta.titulo}", ""]
+        if consulta.observacao:
+            partes += [consulta.observacao, ""]
+        partes.append(tabela(executar(LOG_GROUPS[ambiente], consulta.texto, inicio, fim), consulta.colunas))
     partes += [
         "",
         "### Próximo passo",
@@ -121,7 +143,7 @@ def montar_relatorio(ambiente: str, inicio: datetime, fim: datetime, executar: E
     return "\n".join(partes)
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None, executar: Executor = executar_no_cloudwatch) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ambiente", choices=sorted(LOG_GROUPS), default="producao")
     parser.add_argument("--inicio", help="AAAA-MM-DDTHH:MM, horário de Brasília (padrão: dia 1 do mês passado)")
@@ -132,7 +154,7 @@ def main(argv: list[str] | None = None) -> None:
         inicio = ler_data(args.inicio)
     if args.fim:
         fim = ler_data(args.fim)
-    sys.stdout.buffer.write((montar_relatorio(args.ambiente, inicio, fim) + "\n").encode("utf-8"))
+    sys.stdout.buffer.write((montar_relatorio(args.ambiente, inicio, fim, executar) + "\n").encode("utf-8"))
 
 
 if __name__ == "__main__":
