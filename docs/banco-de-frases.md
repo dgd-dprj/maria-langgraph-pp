@@ -64,6 +64,37 @@ Sem rede e sem custo. Mostra o acerto, a lista do que a Maria ainda não faz com
 3. Rode `uv run pytest -q tests/frases` e `uv run python -m tests.frases.avaliar`.
 4. Abra o PR junto com a mudança de código que ele mede (regra de PR só com código, #357). A Nicole revisa as frases.
 
+## As perguntas que a IA lê: `tests/frases/ia/` e `scripts/avaliacao/perguntas_com_ia.py`
+
+Nos fluxos em produção, uma resposta é lida pela IA: o **parentesco** que a regra não lê ("a mãe dele é minha irmã", "ele é meu enteado"). A extração do relato livre está desligada na produção (`EXTRACAO_LIVRE_IA` ausente no Terraform), e a classificação do relato no orquestrador já tem a suíte própria (`tests/integracao/ia`).
+
+O banco tem um arquivo por pergunta (`tests/frases/ia/parentesco.json`, 43 frases inventadas em 2026-12-21). O esperado de cada frase é o valor que a Maria grava (o "nenhum" e o valor fora da lista viram "Outro"). Ele segue as regras já decididas: o prompt e as decisões da #212. Gíria e frase ambígua sem decisão ("sou a patroa dele", "sou mãe de criação dele") ficam fora, até a Nicole decidir.
+
+**No CI, sem custo** (`tests/scripts/test_perguntas_com_ia.py`), o teste confere:
+- o formato do arquivo e se o esperado está na lista do fluxo;
+- se o texto da pergunta é o mesmo do fluxo;
+- as travas de LGPD;
+- se cada frase **chega mesmo à IA**: uma frase que a regra lê nunca vai ao modelo e não mediria nada;
+- o roteiro, com chamadas falsas.
+
+**Fora do CI, com custo:** o roteiro é obrigatório em toda mudança de prompt ou de modelo das perguntas com IA.
+
+```bash
+uv run python scripts/avaliacao/perguntas_com_ia.py                # só o custo estimado; nada é chamado
+uv run python scripts/avaliacao/perguntas_com_ia.py --executar     # roda; para se o gasto passar do teto
+uv run python scripts/avaliacao/perguntas_com_ia.py --executar --modelo us.anthropic.claude-haiku-4-5-20251001-v1:0 --regiao us-east-1
+```
+
+Como o roteiro funciona:
+- **A chamada:** é a mesma da Maria (`classificar_parentesco`), com o prompt, o sufixo do Qwen e a validação da saída.
+- **O modelo:** o padrão é o da produção (Qwen3 VL 235B, `sa-east-1`).
+- **As passadas:** cada frase roda `--passadas` vezes (padrão 3), porque a resposta do modelo varia. O relatório traz as respostas certas e as frases estáveis, as certas em todas as passadas.
+- **O custo:** a estimativa usa o preço do Haiku `us.` (US$ 1,10 e US$ 5,50 por milhão de tokens), o teto seguro, e é mostrada antes de rodar. Em 2026-12-21: US$ 0,16 para 3 passadas. O teto padrão é US$ 0,30 (`--teto`). O roteiro recusa se a estimativa passar do teto e para se o gasto real passar dele.
+- **O registro:** `--saida docs/avaliacoes/perguntas-com-ia.json` grava as respostas, que são só de frases inventadas, para comparar com a próxima mudança.
+- **O ambiente:** precisa de credencial AWS que chame o Bedrock e de `APP_ENV` diferente de `test`. Com `APP_ENV=test`, a Maria devolve a resposta simulada, e o roteiro se recusa a rodar.
+
+Para acrescentar uma pergunta com IA, crie o arquivo dela em `tests/frases/ia/`, a função que monta o prompt (`PROMPTS`) e a que chama o fluxo (`CHAMADAS_REAIS`) no roteiro.
+
 ## Relatório mensal: `scripts/avaliacao/relatorio_mensal.py`
 
 ```bash

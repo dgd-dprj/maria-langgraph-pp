@@ -103,6 +103,8 @@ Não há fine-tuning nem treino com conversas reais: isso exigiria base legal e 
 - a equipe escreve frases inventadas parecidas no banco de frases (`tests/frases/`);
 - a regra ou o prompt muda, e o banco prova que melhorou sem piorar.
 
+Nas perguntas que a IA lê (hoje, o parentesco que a regra não lê), toda mudança de prompt ou de modelo passa pelo roteiro `scripts/avaliacao/perguntas_com_ia.py`, com frases inventadas de `tests/frases/ia/` e o custo estimado antes de rodar.
+
 Detalhe em [`banco-de-frases.md`](banco-de-frases.md).
 
 ## Modelo por ambiente e residência dos dados
