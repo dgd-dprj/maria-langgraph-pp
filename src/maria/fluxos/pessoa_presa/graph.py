@@ -100,9 +100,10 @@ TEXTO_RG_DESCONHECIDO = (
 # Sem IA, conferidas sem acento, em minúsculas e sem pontuação. Só vale para resposta sem nenhum dígito: "não sei se é
 # esse: 123456789" continua indo ao Verde.
 _NAO = r"(?:nao|n|nem|num|nn)"
+# "não tenho certeza", "não tem problema" e "não, tenho sim" não dizem que a pessoa não tem o RG (revisão do PR).
 _RG_NAO_TEM = re.compile(
     r"\b(?:"
-    rf"{_NAO} (?:tenho|temos|tem|possuo|acho|achei|encontro|encontrei)"
+    rf"{_NAO} (?:tenho|temos|tem)(?! (?:certeza|problema|sim)\b)|{_NAO} (?:possuo|acho|achei|encontro|encontrei)"
     r"|tenho nao|tem nao|perd(?:i|eu|emos|eram|ido|ida)|extraviad[oa]|roubad[oa]|roubaram|delegacia|apreendid[oa]s?"
     r"|levaram|(?:ta|esta|ficou|fica) com (?:ele|ela|a policia|o advogado|a advogada)"
     r"|sem (?:o |a )?(?:rg|documento|documentos|identidade)"
@@ -110,14 +111,22 @@ _RG_NAO_TEM = re.compile(
 )
 _RG_NAO_SABE = re.compile(
     r"\b(?:"
-    rf"{_NAO} (?:sei|sabe|sabemos|lembro|me lembro|lembramos|recordo|faco ideia)"
+    rf"{_NAO} (?:sei|sabe|sabemos|lembro|me lembro|lembramos|recordo|faco ideia|conheco|tenho certeza)"
     r"|sei (?:nao|la)|nem ideia|desconheco|esqueci"
     r")\b"
 )
-# Depois da 1ª vez, a mensagem diz "me diga que eu passo sua conversa para o atendimento humano": um pedido assim, ou
-# um "sim" curto, vai para o atendimento humano, sem contar como recusa pelo formato.
+# Quem ainda vai procurar ("não encontrei ainda, vou procurar") não perdeu o RG: recebe a explicação, como o "não sei".
+_VAI_PROCURAR = re.compile(r"\b(?:ainda|vou (?:procurar|ver|pegar|buscar|perguntar|pedir|achar))\b")
+# Um "não" seco na pergunta do RG é "não sei" ou "não tenho": a explicação na 1ª vez, sem a recusa pelo formato.
+_NAO_SECO = frozenset({"nao", "n", "nn", "nao nao"})
+# Depois da 1ª vez, a mensagem diz "me diga que eu passo sua conversa para o atendimento humano": um pedido explícito,
+# ou um "sim" curto, vai para o atendimento humano. "Vou falar com a família" ou "minha mãe passa o número depois" não
+# são pedido (revisão do PR): só com atendente, humano ou um verbo de passar a conversa.
 _PEDE_ATENDIMENTO = re.compile(
-    r"\b(?:atendente|humano|humana|atendimento|falar com|passa|passar|passe|transfere|transferir|encaminha|encaminhar)\b"
+    r"\b(?:atendente|humano|humana|atendimento humano"
+    r"|falar com (?:um |uma |o |a )?(?:atendente|humano|humana|pessoa|alguem)"
+    r"|(?:pode|podem|pode me|me|pode sim) (?:passar|transferir|encaminhar)"
+    r"|(?:passa|passar|transfere|transferir|encaminha|encaminhar) (?:a conversa|pro|pra|para o|para a|para um|para uma))\b"
 )
 _SIM_CURTO = frozenset(
     {"sim", "s", "pode", "pode sim", "sim pode", "ok", "quero", "por favor", "sim por favor", "pode ser", "isso", "true"}
@@ -570,9 +579,12 @@ def tipo_rg_desconhecido(resposta: Any) -> str | None:
     if not isinstance(resposta, str) or any(c.isdigit() for c in resposta):
         return None
     texto = _sem_pontuacao(resposta)
-    if _RG_NAO_TEM.search(texto):
+    if texto in _NAO_SECO:
+        return "nao_sabe"
+    nao_tem = _RG_NAO_TEM.search(texto) is not None
+    if nao_tem and not _VAI_PROCURAR.search(texto):
         return "nao_tem"
-    if _RG_NAO_SABE.search(texto):
+    if nao_tem or _RG_NAO_SABE.search(texto):
         return "nao_sabe"
     return None
 

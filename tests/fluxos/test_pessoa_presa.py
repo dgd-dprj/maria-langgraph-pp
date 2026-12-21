@@ -527,6 +527,51 @@ async def test_538_nao_tenho_vai_na_hora_para_o_atendimento_humano(resposta: str
     assert r.get("rg") is None, "o texto não fica no estado"
 
 
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        # Achados da revisão do PR: quem não tem certeza ou ainda vai procurar recebe a explicação, não o encerramento.
+        "Não tenho certeza",
+        "Nao encontrei ainda, vou procurar",
+        "ainda não tenho, vou pedir pra minha mãe",
+        # Um "não" seco na pergunta do RG: a explicação, não "Não consegui ler esse RG".
+        "Não",
+        "n",
+        "não conheço",
+    ],
+)
+async def test_538_revisao_quem_ainda_pode_achar_recebe_a_explicacao(resposta: str) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", resposta)
+    assert texto(r) == TEXTO_RG_DESCONHECIDO, resposta
+
+
+@pytest.mark.parametrize("resposta", ["Não tem problema, vou procurar", "não, tenho sim"])
+async def test_538_revisao_frases_que_nao_dizem_nao_tenho_nao_encerram(resposta: str) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", resposta)
+    assert pergunta(r) is not None, f"não encerra: {resposta}"
+    assert r.get("statusFinal") is None, resposta
+
+
+@pytest.mark.parametrize("resposta", ["vou falar com a família", "minha mãe passa o número depois", "ok vou ver com o advogado"])
+async def test_538_revisao_depois_da_explicacao_conversa_sobre_achar_o_rg_nao_encerra(resposta: str) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "não sei", resposta)
+    assert r.get("statusFinal") is None, f"não encerra: {resposta}"
+
+
+async def test_538_revisao_nao_seco_depois_da_explicacao_encaminha() -> None:
+    """A explicação diz "se você não tiver o documento agora, me diga": um "não" depois dela encaminha."""
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "não sei", "não")
+    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "rg_desconhecido")
+
+
 @pytest.mark.parametrize("resposta", ["abc", "rg?", "pra que vc precisa do rg?", "só tenho a certidão 12"])
 async def test_538_outras_respostas_continuam_sendo_recusa_pelo_formato(resposta: str) -> None:
     f = _fluxo()
