@@ -24,6 +24,7 @@ from avaliacao.perguntas_com_ia import (
     arquivos,
     avaliar,
     carregar,
+    chamada_parentesco,
     estimar,
     ler_arquivo,
     main,
@@ -168,3 +169,28 @@ def test_para_no_teto_e_avisa_que_ficou_incompleto() -> None:
     assert len(feitas) == len(resultados) == 1
     texto = relatorio(resultados, 1, "m", "r", estimar(FRASES, 1, "m"), orcamento)
     assert "PARADO no teto" in texto and "incompleto" in texto
+
+
+# ── Falha da chamada: nunca conta como acerto ───────────────────────────────────────────
+
+
+def test_a_chamada_de_verdade_sem_tokens_e_falha_e_nao_outro() -> None:
+    """Com APP_ENV=test, `classificar_parentesco` grava "Outro" sem chamar a IA, como numa falha do Bedrock. O roteiro
+    tem de ver a falha: senão as frases com esperado "Outro" contariam como acerto."""
+    chamar = chamada_parentesco()
+
+    async def uma() -> tuple[str | None, int, int]:
+        return await chamar("ele é meu enteado")
+
+    assert asyncio.run(uma()) == (None, 0, 0)
+
+
+def test_falha_conta_como_erro_aparece_no_relatorio_e_sai_com_1(capsysbinary: pytest.CaptureFixture[bytes]) -> None:
+    async def sem_resposta(_: str) -> tuple[str | None, int, int]:
+        return None, 0, 0
+
+    assert main(["--executar", "--passadas", "1"], chamadas={"parentesco": sem_resposta}) == 1
+    texto = _saida(capsysbinary)
+    assert f"**FALHAS: {len(FRASES)} de {len(FRASES)} chamadas sem resposta da IA**" in texto
+    assert f"| parentesco | {len(FRASES)} | 0 de {len(FRASES)} (0%) | 0 de {len(FRASES)} |" in texto
+    assert "esperado `Outro`, a IA deu `(falha da chamada)` 1x" in texto

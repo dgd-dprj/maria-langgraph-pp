@@ -15,6 +15,8 @@ Uso (na pasta maria-langgraph-pp, com credencial da AWS que chame o Bedrock):
   é chamado. Com `--executar`, o roteiro recusa se a estimativa passar do teto e para se o gasto real passar dele.
 - Cada frase roda `--passadas` vezes, porque a resposta do modelo varia: o relatório traz as respostas certas e as
   frases "estáveis" (certas em todas as passadas).
+- Falha da chamada (credencial, região, modelo sem acesso, cota): a Maria grava "Outro" e segue. Aqui, a resposta sem
+  tokens conta como **falha**, nunca como acerto, aparece à parte no relatório e o roteiro sai com código 1.
 
 LGPD: só frases inventadas. Nada do que a pessoa escreve na produção entra aqui.
 """
@@ -51,8 +53,10 @@ TOKENS_FIXOS_POR_CHAMADA = 150
 TOKENS_SAIDA_POR_CHAMADA = 40
 SIMULTANEAS = 4
 
-# A função recebe a frase e devolve (o valor que a Maria grava, tokens de entrada, tokens de saída).
-Chamada = Callable[[str], Awaitable[tuple[str, int, int]]]
+# A função recebe a frase e devolve (o valor que a Maria grava, tokens de entrada, tokens de saída). O valor é None
+# quando a IA não respondeu (falha da chamada), mesmo que a Maria tenha gravado "Outro".
+Chamada = Callable[[str], Awaitable[tuple[str | None, int, int]]]
+FALHA = "(falha da chamada)"
 
 
 @dataclass(frozen=True)
@@ -72,13 +76,17 @@ class FraseIA:
 class Resultado:
     frase: FraseIA
     passada: int
-    devolvido: str
+    devolvido: str | None
     entrada: int
     saida: int
 
     @property
+    def falhou(self) -> bool:
+        return self.devolvido is None
+
+    @property
     def certo(self) -> bool:
-        return self.devolvido == self.frase.esperado
+        return not self.falhou and self.devolvido == self.frase.esperado
 
 
 @dataclass(frozen=True)
@@ -134,9 +142,11 @@ def chamada_parentesco() -> Chamada:
     """A função do fluxo, importada depois de o `main` ajustar o modelo (o módulo cria o cliente na importação)."""
     from maria.fluxos.pessoa_presa.graph import classificar_parentesco
 
-    async def chamar(frase: str) -> tuple[str, int, int]:
+    async def chamar(frase: str) -> tuple[str | None, int, int]:
         resultado = await classificar_parentesco(frase)
-        return str(resultado["parentesco"]), int(resultado.get("tokensEntrada") or 0), int(resultado.get("tokensSaida") or 0)
+        entrada, saida = int(resultado.get("tokensEntrada") or 0), int(resultado.get("tokensSaida") or 0)
+        # `classificar_entre_opcoes` engole a falha e a Maria grava "Outro": sem tokens, a IA não respondeu.
+        return (str(resultado["parentesco"]) if entrada else None), entrada, saida
 
     return chamar
 
@@ -215,9 +225,11 @@ def relatorio(resultados: list[Resultado], passadas: int, modelo: str, regiao: s
     por_pergunta: dict[str, _Contagem] = {}
     por_tipo: dict[tuple[str, str], _Contagem] = {}
     erros: list[str] = []
+    falhas = sum(r.falhou for r in resultados)
     for frase, lista in por_frase.items():
         certas = sum(r.certo for r in lista)
-        estavel = certas == passadas
+        # Rodada parada no teto: a frase com menos passadas não conta como estável nem como instável.
+        estavel = len(lista) == passadas and certas == passadas
         for contagem in (
             por_pergunta.setdefault(frase.pergunta, _Contagem()),
             por_tipo.setdefault((frase.pergunta, frase.tipo), _Contagem()),
@@ -227,7 +239,7 @@ def relatorio(resultados: list[Resultado], passadas: int, modelo: str, regiao: s
             contagem.respostas += len(lista)
             contagem.estaveis += estavel
         if certas < len(lista):
-            devolvidos = ", ".join(f"`{valor}` {n}x" for valor, n in Counter(r.devolvido for r in lista).most_common())
+            devolvidos = ", ".join(f"`{valor}` {n}x" for valor, n in Counter(r.devolvido or FALHA for r in lista).most_common())
             erros.append(f"- {frase.rotulo} ({frase.tipo}): esperado `{frase.esperado}`, a IA deu {devolvidos}")
     linhas = [
         "## Avaliação das perguntas com IA (#750)",
@@ -250,10 +262,16 @@ def relatorio(resultados: list[Resultado], passadas: int, modelo: str, regiao: s
         f"**Custo:** estimado US$ {estimativa.custo:.4f}, real US$ {orcamento.gasto:.4f} "
         f"({orcamento.entrada} tokens de entrada, {orcamento.saida} de saída; preço do Haiku `us.`, o teto seguro).",
     ]
-    if orcamento.esgotado or len(resultados) < estimativa.chamadas:
+    if falhas:
         linhas.append(
-            f"**PARADO no teto de US$ {orcamento.teto:.2f}:** {len(resultados)} de {estimativa.chamadas} chamadas. "
-            "O resultado está incompleto."
+            f"**FALHAS: {falhas} de {len(resultados)} chamadas sem resposta da IA** (credencial, região, modelo ou cota). "
+            "Contam como erro; a avaliação não vale até rodar sem falha."
+        )
+    if orcamento.esgotado or len(resultados) < estimativa.chamadas:
+        sem_resultado = len({f for f in por_frase}) if resultados else 0
+        linhas.append(
+            f"**PARADO no teto de US$ {orcamento.teto:.2f}:** {len(resultados)} de {estimativa.chamadas} chamadas; "
+            f"{sem_resultado} frase(s) com resultado. O resultado está incompleto."
         )
     return "\n".join(linhas)
 
@@ -321,7 +339,7 @@ def main(argv: list[str] | None = None, chamadas: dict[str, Chamada] | None = No
         args.saida.parent.mkdir(parents=True, exist_ok=True)
         texto = json.dumps(documento(resultados, args.passadas, args.modelo, args.regiao, orcamento), ensure_ascii=False, indent=2)
         args.saida.write_text(texto + "\n", encoding="utf-8")
-    return 0
+    return 1 if any(r.falhou for r in resultados) else 0
 
 
 if __name__ == "__main__":
