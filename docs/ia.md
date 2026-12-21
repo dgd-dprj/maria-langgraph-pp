@@ -135,8 +135,8 @@ O que a IA pode e não pode fazer na Maria, em uma lista só. Antes, cada regra 
 | Nada do que a pessoa escreveu guardado | O log de todas as funções de IA (no acerto, na saída fora da lista e na falha) não leva o texto da pessoa nem a resposta do modelo. Os bancos de frases só têm frases inventadas | `tests/ia/test_limites_da_ia.py::test_limite_texto_da_pessoa_nunca_vai_para_o_log`, `tests/frases/test_banco_de_frases.py::test_so_dado_inventado`, `tests/scripts/test_perguntas_com_ia.py::test_so_dado_inventado` |
 
 **Lacunas conhecidas:**
-- Com a extração livre ligada, o parentesco que a IA tira do relato iria para a Tykhe sem passar pela lista do parentesco. Antes de ligar a extração, ela precisa conferir o parentesco como a pergunta do parentesco já confere (#212).
-- A pergunta da desambiguação vai para a pessoa como a IA escreveu. Nada confere se ela cita só os assuntos candidatos ou se promete algo. Hoje, esse limite é só do prompt.
+- Com a extração livre ligada, o parentesco que a IA tira do relato iria para a Tykhe sem passar pela lista do parentesco. Antes de ligar a extração, ela precisa conferir o parentesco como a pergunta do parentesco já confere (#212). Proposta na #759.
+- A pergunta da desambiguação vai para a pessoa como a IA escreveu. Nada confere se ela cita só os assuntos candidatos ou se promete algo. Hoje, esse limite é só do prompt. Proposta na #760: medir primeiro com frases inventadas.
 
 Os testes desta tabela usam o Bedrock falso (`tests/ia/conftest.py`): nada sai da máquina e nada é cobrado. Um limite novo entra com a linha aqui e o teste. `tests/ia/test_limites_da_ia.py::test_a_tabela_dos_limites_cita_testes_que_existem` falha se a tabela citar um teste que não existe, ou se um teste de limite não estiver na tabela.
 
