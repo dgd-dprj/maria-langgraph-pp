@@ -105,6 +105,15 @@ Os itens 3 e 4 da #393 (o órgão e o município em violência doméstica e a co
   - o release de São Paulo, o que a Tykhe usa, roda o código de 11/11, sem a #495 e a #497.
 - **Visor:** a tela Depuração (visor-maria#10) e a leitura do release de São Paulo (visor-maria#11).
 
+**#538 (decisão da Nicole, 2026-11-18, revista no teste local de 2026-12-21): "não sei" ou "não tenho" na pergunta do RG da pessoa presa.**
+- **Por quê:** a resposta sem número caía na recusa pelo formato (#394) e recebia três vezes "Não consegui ler esse RG", como se a pessoa tivesse digitado errado. Na produção de São Paulo, de 19 a 21/12, 9 conversas tiveram a 1ª recusa do RG sem nenhum número: 5 terminaram pelas 3 recusas e 1 desistiu.
+- **A regra, sem IA** (`tipo_rg_desconhecido` em `fluxos/pessoa_presa/graph.py`): resposta sem nenhum dígito, conferida sem acento, em minúsculas e sem pontuação. "Não tenho" (`nao_tem`: "não tenho", "perdi", "não acho", "ficou na delegacia", "tá com ele", "estou sem o RG") vale mais que "não sei" (`nao_sabe`: "não sei", "não lembro", "esqueci", "sei lá").
+- **"Não tenho":** `handoff_humano` na hora, com o **motivo novo** `rg_desconhecido` e a mensagem "Tudo bem. Sem o RG, não consigo encontrar a pessoa presa por aqui. Vou passar sua conversa para o atendimento humano." A decisão de 18/11 explicava antes; no teste de 21/12, a Maria perguntava de novo o que a pessoa já tinha respondido.
+- **"Não sei":** na 1ª vez, a explicação de onde achar o RG, com a oferta do atendimento humano, sem contar recusa. O 2º "não sei" (ou "não tenho"), ou o pedido do atendimento depois da explicação ("pode passar", "quero falar com um atendente", um "sim" curto), encerra em `rg_desconhecido`.
+- **Sem o texto:** o que a pessoa escreveu sai do estado e dos metadados. Evento de log `rg_desconhecido` com `vez` e `tipo` (`nao_tem`, `nao_sabe`, `pediu_atendimento`).
+- **Testes:** o da #394 que usava "não sei o RG" como 3ª recusa passou a usar "rg?"; a topologia de pessoa presa ganhou os nós `registrarRgDesconhecido`, `prepararPerguntaRgDesconhecido` e `rgDesconhecido`.
+- Muda o que a pessoa vê: o guia de teste foi atualizado, e o merge espera o horário combinado com a equipe. O aprendizado contínuo (banco de frases e limites da IA) ficou para a #750.
+
 **#497 (decisão da Nicole, 2026-11-16): o CPF é conferido pelos dígitos verificadores, sem IA, antes de consultar o Verde.**
 - **Por quê:** desde a `v1.2.0` (13/11), 7 das 17 conversas que terminaram em `rg_nao_encontrado` tinham 11 dígitos, o tamanho do CPF. Uma consulta ao Verde e uma tentativa eram gastas à toa. A conta é exata, não custa nada e é imediata; a IA custaria uma chamada a cada número e poderia errar.
 - **A regra** (`maria/shared/cpf.py`): sem ponto, traço e espaços, 11 dígitos, não todos iguais, e os dois últimos são os dígitos verificadores dos nove primeiros.
