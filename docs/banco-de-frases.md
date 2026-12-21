@@ -53,7 +53,7 @@ uv run python -m tests.frases.avaliar
 ```
 
 Sem rede e sem custo. Mostra o acerto, a lista do que a Maria ainda não faz como devia e a do que falta decidir. Em 2026-12-21: 139 frases, 11 sem decisão (2 no CPF, 2 no número do processo, 7 no RG) e 14 lacunas conhecidas:
-- 7 no "tem processo?": "tenho", "sim, tenho", "claro" viram "não", e a Maria pula para o RG sem pedir o número. A correção vale só para esta pergunta: `resposta_eh_sim` serve a uns 10 nós;
+- 7 no "tem processo?" (#753): "tenho", "sim, tenho", "claro" viram "não", e a Maria pula para o RG sem pedir o número. A correção vale só para esta pergunta: `resposta_eh_sim` é chamada em 15 linhas de `src/`;
 - 6 no RG: o número do processo (#539), o prefixo "rg" e "tão com a polícia";
 - 1 no parentesco: "kkk" no fim.
 
