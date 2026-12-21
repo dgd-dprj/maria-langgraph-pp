@@ -3,7 +3,9 @@
 - Uma frase sem `pendente` que a regra erra derruba o CI: é regressão.
 - Uma frase com `pendente` é uma lacuna conhecida (`xfail` estrito): quando passa a acertar, o teste falha para a marca
   sair no mesmo PR, e o acerto de referência sobe junto.
-- As travas de LGPD conferem que só dado inventado entra no banco.
+- Uma frase com `sem_decisao` conta no acerto (pega regressão) e aparece à parte no relatório.
+- As travas de LGPD conferem que só dado inventado entra no banco, em todo texto do arquivo (parcial: nome, endereço e
+  telefone ficam com a revisão do PR).
 
 Decisões da Nicole (2026-12-21, #750): o banco fica aqui; entram todas as perguntas que a Maria entende por regra; toda
 frase nova passa pela revisão dela no PR.
@@ -48,7 +50,8 @@ def test_arquivo_com_os_campos_e_valores_conhecidos(caminho: object) -> None:
     assert {"pergunta", "texto_da_pergunta", "fluxo", "acoes", "tipos", "frases"} <= set(dados)
     assert dados["frases"], "arquivo sem frases"
     for item in dados["frases"]:
-        assert set(item) <= {"frase", "tipo", "esperado", "contexto", "pendente", "nota"}, item
+        assert set(item) <= {"frase", "tipo", "esperado", "contexto", "pendente", "sem_decisao", "nota"}, item
+        assert not ("pendente" in item and "sem_decisao" in item), f"lacuna ou sem decisão, nunca os dois: {item}"
         assert item["esperado"] in dados["acoes"], item
         assert item["tipo"] in dados["tipos"], item
         assert item.get("contexto") is None or item["contexto"] in CONTEXTOS, item
@@ -74,6 +77,15 @@ def test_todo_tipo_declarado_tem_frase() -> None:
 @pytest.mark.parametrize("frase", FRASES, ids=lambda f: f.rotulo)
 def test_so_dado_inventado(frase: Frase) -> None:
     assert problemas_de_lgpd(frase.frase) == []
+    # Nas notas, só os números: o limite de tamanho é da frase.
+    assert [p for texto in frase.textos[1:] for p in problemas_de_lgpd(texto) if "caracteres" not in p] == []
+
+
+@pytest.mark.parametrize("caminho", arquivos(), ids=lambda c: c.name)
+def test_so_dado_inventado_no_texto_da_pergunta_e_nas_acoes(caminho: object) -> None:
+    dados = ler_arquivo(caminho)  # type: ignore[arg-type]
+    textos = [dados["texto_da_pergunta"], *dados["acoes"].values(), *dados["tipos"].values()]
+    assert [p for texto in textos for p in problemas_de_lgpd(texto) if "caracteres" not in p] == []
 
 
 def _cpf_que_fecha_a_conta(nove: str) -> str:
@@ -101,3 +113,20 @@ def test_relatorio_tem_uma_linha_por_pergunta_e_nenhuma_regressao() -> None:
     for pergunta in REGRAS:
         assert f"| {pergunta} |" in texto
     assert "REGRESSÃO" not in texto
+
+
+def test_relatorio_separa_o_que_falta_decidir() -> None:
+    sem_decisao = [f for f in FRASES if f.sem_decisao]
+    assert sem_decisao, "o banco tem frases sem decisão (cpf, rg, numero_processo)"
+    texto = relatorio(FRASES)
+    assert "### O que falta decidir" in texto
+    for frase in sem_decisao:
+        assert frase.rotulo in texto.split("### O que falta decidir")[1]
+
+
+def test_parentesco_fora_da_lista_vai_a_ia(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Controle: um valor que as palavras acham mas não está em PARENTESCOS_PERMITIDOS vai à IA, como no grafo."""
+    import tests.frases.avaliar as avaliar
+
+    monkeypatch.setattr(avaliar, "parentesco_pela_resposta", lambda _: "Vizinho")
+    assert acao(Frase(pergunta="parentesco", frase="sou vizinho", tipo="x", esperado="ia_decide")) == "ia_decide"

@@ -11,6 +11,13 @@ Relatório do acerto por pergunta e por tipo (sem custo, sem rede):
 Uma frase com `pendente` é uma lacuna conhecida: o `esperado` diz o que a Maria deveria fazer, e o `pendente` diz a
 issue (ou "sem issue") que trata disso. O teste não falha por ela, mas falha quando ela passa a acertar, para a marca
 sair no mesmo PR.
+
+Uma frase com `sem_decisao` é o contrário: o `esperado` é o que a Maria faz hoje, mas ninguém decidiu se é o certo (e
+muitas vezes não é bom para a pessoa). Ela conta no acerto, para pegar regressão, e aparece à parte no relatório, para
+o acerto não esconder o que falta decidir.
+
+Fora do banco: o atalho da extração livre (a primeira mensagem já traz o RG, o parentesco ou se tem processo) e a
+resposta à pergunta curta do parentesco (`opcoesParentesco`). O banco mede a resposta à pergunta feita.
 """
 
 from __future__ import annotations
@@ -24,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from maria.fluxos.pessoa_presa.graph import (
+    PARENTESCOS_PERMITIDOS,
     depois_de_pedir_rg,
     depois_de_registrar_rg_desconhecido,
     formatar_numero_cnj,
@@ -53,7 +61,13 @@ class Frase:
     esperado: str
     contexto: str | None = None
     pendente: str | None = None
+    sem_decisao: str | None = None
     nota: str | None = None
+
+    @property
+    def textos(self) -> list[str]:
+        """Todo texto livre da frase, para as travas de LGPD."""
+        return [t for t in (self.frase, self.pendente, self.sem_decisao, self.nota) if t]
 
     @property
     def rotulo(self) -> str:
@@ -96,11 +110,16 @@ def _cpf(frase: str, contexto: str | None) -> str:
 
 
 def _parentesco(frase: str, contexto: str | None) -> str:
-    """Parentesco pelas palavras (#212): o valor da lista, a pergunta curta (mãe ou pai?) ou a IA decide."""
+    """Parentesco pelas palavras (#212): o valor da lista, a pergunta curta (mãe ou pai?) ou a IA decide.
+
+    Mesma ordem do nó `pedir_parentesco` (sem `opcoesParentesco`): um valor fora de `PARENTESCOS_PERMITIDOS` vai à IA.
+    """
     valor = parentesco_pela_resposta(frase)
-    if valor is None:
-        return "ia_decide"
-    return "pergunta_curta" if valor in PEDEM_PERGUNTA else valor
+    if valor in PEDEM_PERGUNTA:
+        return "pergunta_curta"
+    if valor in PARENTESCOS_PERMITIDOS:
+        return valor
+    return "ia_decide"
 
 
 REGRAS: dict[str, Callable[[str, str | None], str]] = {
@@ -143,7 +162,10 @@ _SEPARADORES = re.compile(r"[.\-‐‑–—/\s]")
 
 
 def problemas_de_lgpd(frase: str) -> list[str]:
-    """CPF que fecha a conta fora da lista de fictícios, número de processo que não começa por 00000, frase longa."""
+    """CPF que fecha a conta fora da lista de fictícios, número de processo que não começa por 00000, frase longa.
+
+    A trava é parcial: não reconhece nome, endereço, telefone nem RG real. Isso fica com a revisão do PR.
+    """
     problemas: list[str] = []
     corrido = _SEPARADORES.sub("", frase)
     for sequencia in re.findall(r"\d+", corrido):
@@ -166,11 +188,13 @@ class Contagem:
     total: int = 0
     acertos: int = 0
     pendentes: int = 0
+    sem_decisao: int = 0
 
     def somar(self, frase: Frase, acertou: bool) -> None:
         self.total += 1
         self.acertos += acertou
         self.pendentes += frase.pendente is not None and not acertou
+        self.sem_decisao += frase.sem_decisao is not None
 
     @property
     def percentual(self) -> str:
@@ -181,6 +205,7 @@ def relatorio(frases: list[Frase]) -> str:
     por_pergunta: dict[str, Contagem] = {}
     por_tipo: dict[tuple[str, str], Contagem] = {}
     erros: list[str] = []
+    sem_decisao: list[str] = []
     for frase in frases:
         feito = acao(frase)
         acertou = feito == frase.esperado
@@ -189,15 +214,25 @@ def relatorio(frases: list[Frase]) -> str:
         if not acertou:
             marca = f"pendente: {frase.pendente}" if frase.pendente else "REGRESSÃO"
             erros.append(f"- {frase.rotulo}: esperado `{frase.esperado}`, a Maria faz `{feito}` ({marca})")
-    linhas = ["## Acerto das regras no banco de frases (#750)", "", "| Pergunta | Frases | Acerto | Lacunas conhecidas |"]
-    linhas.append("|---|---|---|---|")
+        if frase.sem_decisao:
+            sem_decisao.append(f"- {frase.rotulo}: a Maria faz `{feito}` ({frase.sem_decisao})")
+    linhas = [
+        "## Acerto das regras no banco de frases (#750)",
+        "",
+        "O acerto inclui as frases **sem decisão**, em que o esperado é só o que a Maria faz hoje.",
+        "",
+        "| Pergunta | Frases | Acerto | Lacunas conhecidas | Sem decisão |",
+        "|---|---|---|---|---|",
+    ]
     for pergunta, c in sorted(por_pergunta.items()):
-        linhas.append(f"| {pergunta} | {c.total} | {c.acertos} ({c.percentual}) | {c.pendentes} |")
-    linhas += ["", "| Pergunta | Tipo de frase | Frases | Acerto |", "|---|---|---|---|"]
+        linhas.append(f"| {pergunta} | {c.total} | {c.acertos} ({c.percentual}) | {c.pendentes} | {c.sem_decisao} |")
+    linhas += ["", "| Pergunta | Tipo de frase | Frases | Acerto | Sem decisão |", "|---|---|---|---|---|"]
     for (pergunta, tipo), c in sorted(por_tipo.items()):
-        linhas.append(f"| {pergunta} | {tipo} | {c.total} | {c.acertos} ({c.percentual}) |")
+        linhas.append(f"| {pergunta} | {tipo} | {c.total} | {c.acertos} ({c.percentual}) | {c.sem_decisao} |")
     if erros:
         linhas += ["", "### O que a Maria ainda não faz como devia", "", *erros]
+    if sem_decisao:
+        linhas += ["", "### O que falta decidir (o esperado é o que a Maria faz hoje)", "", *sem_decisao]
     return "\n".join(linhas)
 
 

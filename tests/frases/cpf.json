@@ -25,7 +25,7 @@
     {"frase": "11111111111", "tipo": "cpf_errado", "esperado": "recusa_digito"},
     {"frase": "1234567890", "tipo": "cpf_errado", "esperado": "recusa_digito"},
 
-    {"frase": "não tenho cpf", "tipo": "sem_cpf", "esperado": "recusa_digito", "nota": "sem decisão: a mesma ideia da #538 na pergunta do CPF"},
-    {"frase": "não sei", "tipo": "sem_cpf", "esperado": "recusa_digito", "nota": "sem decisão: a mesma ideia da #538 na pergunta do CPF"}
+    {"frase": "não tenho cpf", "tipo": "sem_cpf", "esperado": "recusa_digito", "sem_decisao": "a pessoa recebe \"Esse CPF não está certo\"; a mesma ideia da #538 na pergunta do CPF"},
+    {"frase": "não sei", "tipo": "sem_cpf", "esperado": "recusa_digito", "sem_decisao": "a pessoa recebe \"Esse CPF não está certo\"; a mesma ideia da #538 na pergunta do CPF"}
   ]
 }

@@ -84,21 +84,21 @@
     {"frase": "sim", "tipo": "pedido_atendimento", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
     {"frase": "Sim, por favor", "tipo": "pedido_atendimento", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
     {"frase": "quero falar com um atendente", "tipo": "pedido_atendimento", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
-    {"frase": "não", "tipo": "pedido_atendimento", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
+    {"frase": "não", "tipo": "nao_sei", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao", "nota": "o \"não\" seco conta como não sei (#538); na 2ª vez, vai ao atendimento"},
     {"frase": "pode passar", "tipo": "pedido_atendimento", "esperado": "recusa_formato", "nota": "sem a explicação antes, não é pedido (#538)"},
 
-    {"frase": "vou falar com a família", "tipo": "conversa_sobre_achar", "esperado": "recusa_formato", "contexto": "depois_da_explicacao", "nota": "não encerra (revisão do PR #751); a mensagem de recusa não é a ideal, sem decisão"},
-    {"frase": "minha mãe passa o número depois", "tipo": "conversa_sobre_achar", "esperado": "recusa_formato", "contexto": "depois_da_explicacao", "nota": "não encerra (revisão do PR #751); a mensagem de recusa não é a ideal, sem decisão"},
+    {"frase": "vou falar com a família", "tipo": "conversa_sobre_achar", "esperado": "recusa_formato", "contexto": "depois_da_explicacao", "nota": "não encerra (revisão do PR #751)", "sem_decisao": "a pessoa recebe a recusa do formato, que não é a resposta ideal"},
+    {"frase": "minha mãe passa o número depois", "tipo": "conversa_sobre_achar", "esperado": "recusa_formato", "contexto": "depois_da_explicacao", "nota": "não encerra (revisão do PR #751)", "sem_decisao": "a pessoa recebe a recusa do formato, que não é a resposta ideal"},
 
-    {"frase": "pra que vc precisa do rg?", "tipo": "pergunta_de_volta", "esperado": "recusa_formato", "nota": "fora da #538: pede IA ou o RAG (#418)"},
-    {"frase": "rg?", "tipo": "pergunta_de_volta", "esperado": "recusa_formato", "nota": "fora da #538: pede IA ou o RAG (#418)"},
-    {"frase": "o que é rg?", "tipo": "pergunta_de_volta", "esperado": "recusa_formato", "nota": "fora da #538: pede IA ou o RAG (#418)"},
+    {"frase": "pra que vc precisa do rg?", "tipo": "pergunta_de_volta", "esperado": "recusa_formato", "sem_decisao": "a pessoa recebe a recusa do formato e, na 3ª, vai a rg_formato_invalido; fora da #538, pede IA ou o RAG (#418)"},
+    {"frase": "rg?", "tipo": "pergunta_de_volta", "esperado": "recusa_formato", "sem_decisao": "a pessoa recebe a recusa do formato e, na 3ª, vai a rg_formato_invalido; fora da #538, pede IA ou o RAG (#418)"},
+    {"frase": "o que é rg?", "tipo": "pergunta_de_volta", "esperado": "recusa_formato", "sem_decisao": "a pessoa recebe a recusa do formato e, na 3ª, vai a rg_formato_invalido; fora da #538, pede IA ou o RAG (#418)"},
 
-    {"frase": "só tenho a certidão de nascimento", "tipo": "outro_documento", "esperado": "recusa_formato", "nota": "fora da #538: pede IA ou o RAG (#418)"},
-    {"frase": "tenho a carteira de trabalho dele", "tipo": "outro_documento", "esperado": "recusa_formato", "nota": "fora da #538: pede IA ou o RAG (#418)"},
+    {"frase": "só tenho a certidão de nascimento", "tipo": "outro_documento", "esperado": "recusa_formato", "sem_decisao": "a pessoa recebe a recusa do formato e, na 3ª, vai a rg_formato_invalido; fora da #538, pede IA ou o RAG (#418)"},
+    {"frase": "tenho a carteira de trabalho dele", "tipo": "outro_documento", "esperado": "recusa_formato", "sem_decisao": "a pessoa recebe a recusa do formato e, na 3ª, vai a rg_formato_invalido; fora da #538, pede IA ou o RAG (#418)"},
 
     {"frase": "não sei se é esse: 123456789", "tipo": "misturada", "esperado": "recusa_formato", "nota": "com número, nunca entra na regra do \"não sei\" (#538)"},
     {"frase": "o meu rg é 112233445 mas o dele eu n sei", "tipo": "misturada", "esperado": "recusa_formato", "nota": "uma regra que pegasse o número buscaria a pessoa errada (T9)"},
-    {"frase": "ele nasceu em 1995 e o rg é 123456789", "tipo": "misturada", "esperado": "recusa_formato", "nota": "uma regra que juntasse os números erraria (T9)"}
+    {"frase": "ele nasceu em 1995 e o rg é 123456789", "tipo": "misturada", "esperado": "recusa_formato", "nota": "uma regra que juntasse os números erraria (T9); quando o prefixo \"rg\" for lido, `consultar_rg` com 123456789 também é certo"}
   ]
 }

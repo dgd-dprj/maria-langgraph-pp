@@ -26,7 +26,7 @@
     {"frase": "0000088-95.2026.8.19.001", "tipo": "processo_incompleto", "esperado": "pede_de_novo"},
     {"frase": "123", "tipo": "processo_incompleto", "esperado": "pede_de_novo"},
 
-    {"frase": "não sei", "tipo": "sem_numero", "esperado": "pede_de_novo", "nota": "sem decisão: a pessoa tinha dito que tem o número"},
-    {"frase": "perdi o papel", "tipo": "sem_numero", "esperado": "pede_de_novo", "nota": "sem decisão: a pessoa tinha dito que tem o número"}
+    {"frase": "não sei", "tipo": "sem_numero", "esperado": "pede_de_novo", "sem_decisao": "a pessoa tinha dito que tem o número; a Maria pede de novo"},
+    {"frase": "perdi o papel", "tipo": "sem_numero", "esperado": "pede_de_novo", "sem_decisao": "a pessoa tinha dito que tem o número; a Maria pede de novo"}
   ]
 }
