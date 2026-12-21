@@ -1,0 +1,104 @@
+{
+  "pergunta": "rg",
+  "texto_da_pergunta": "Qual o RG da pessoa presa? Pode escrever só os números ou com pontos e traço. Exemplo: 123456789 ou 12.345.678-9.",
+  "fluxo": "pessoa-presa",
+  "acoes": {
+    "consultar_rg": "vai ao Verde como RG, só com os dígitos (#343)",
+    "parece_cpf": "não consulta: \"Esse número parece um CPF…\", conta recusa (#497)",
+    "parece_processo": "reconhece o número do processo e consulta por ele (#539, ainda não feito)",
+    "recusa_formato": "\"Não consegui ler esse RG (tentativa N de 3)…\" (#394)",
+    "explica_onde_achar_rg": "\"Tudo bem. O RG fica na carteira de identidade…\", sem contar recusa (#538)",
+    "atendimento_humano": "encerra em rg_desconhecido, sem consultar o Verde (#538)"
+  },
+  "tipos": {
+    "rg_certo": "o RG em formatos variados (controle)",
+    "rg_com_prefixo": "o RG com \"rg\" ou \"o rg é\" na frente",
+    "rg_com_erro": "letra, barra ou símbolo no meio",
+    "cpf_no_lugar": "um CPF fictício no lugar do RG",
+    "processo_no_lugar": "o número do processo (20 dígitos) no lugar do RG",
+    "nao_tenho": "a pessoa diz que não tem o RG",
+    "nao_sei": "a pessoa diz que não sabe o RG",
+    "ainda_vai_procurar": "a pessoa ainda pode achar o RG",
+    "pedido_atendimento": "depois da explicação, a pessoa pede o atendimento humano",
+    "conversa_sobre_achar": "depois da explicação, a pessoa conta como vai achar o RG",
+    "pergunta_de_volta": "a pessoa pergunta em vez de responder",
+    "outro_documento": "a pessoa oferece outro documento",
+    "misturada": "frase com número e texto ao mesmo tempo"
+  },
+  "frases": [
+    {"frase": "123456789", "tipo": "rg_certo", "esperado": "consultar_rg"},
+    {"frase": "12.345.678-9", "tipo": "rg_certo", "esperado": "consultar_rg"},
+    {"frase": "12345678-9", "tipo": "rg_certo", "esperado": "consultar_rg"},
+    {"frase": "12 345 678 9", "tipo": "rg_certo", "esperado": "consultar_rg"},
+    {"frase": "11.111.111-111", "tipo": "rg_certo", "esperado": "consultar_rg"},
+    {"frase": "  123456789  ", "tipo": "rg_certo", "esperado": "consultar_rg"},
+    {"frase": "1234567", "tipo": "rg_certo", "esperado": "consultar_rg"},
+
+    {"frase": "rg 123456789", "tipo": "rg_com_prefixo", "esperado": "consultar_rg", "pendente": "sem issue: prefixo \"rg\" antes do número (T9)"},
+    {"frase": "RG: 12.345.678-9", "tipo": "rg_com_prefixo", "esperado": "consultar_rg", "pendente": "sem issue: prefixo \"rg\" antes do número (T9)"},
+    {"frase": "o rg dele é 123456789", "tipo": "rg_com_prefixo", "esperado": "consultar_rg", "pendente": "sem issue: prefixo \"rg\" antes do número (T9)"},
+
+    {"frase": "12a", "tipo": "rg_com_erro", "esperado": "recusa_formato"},
+    {"frase": "12/345", "tipo": "rg_com_erro", "esperado": "recusa_formato"},
+    {"frase": "abc123", "tipo": "rg_com_erro", "esperado": "recusa_formato"},
+    {"frase": "12.345.678*9", "tipo": "rg_com_erro", "esperado": "recusa_formato"},
+
+    {"frase": "123.456.789-09", "tipo": "cpf_no_lugar", "esperado": "parece_cpf"},
+    {"frase": "12345678909", "tipo": "cpf_no_lugar", "esperado": "parece_cpf"},
+    {"frase": "529.982.247-25", "tipo": "cpf_no_lugar", "esperado": "parece_cpf"},
+
+    {"frase": "0000088-95.2026.8.19.0010", "tipo": "processo_no_lugar", "esperado": "parece_processo", "pendente": "#539"},
+    {"frase": "00000889520268190010", "tipo": "processo_no_lugar", "esperado": "parece_processo", "pendente": "#539"},
+
+    {"frase": "Não tenho RG da pessoa presa, só sei o nome todo", "tipo": "nao_tenho", "esperado": "atendimento_humano", "nota": "a frase do teste local de 2026-12-21"},
+    {"frase": "não tenho", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+    {"frase": "n tenho o rg dele", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+    {"frase": "nao temos esse documento", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+    {"frase": "perdi", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+    {"frase": "a identidade dele foi perdida", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+    {"frase": "não acho o documento", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+    {"frase": "ficou na delegacia", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+    {"frase": "os documentos tão com a polícia", "tipo": "nao_tenho", "esperado": "atendimento_humano", "pendente": "sem issue: \"tão com\" (estão com) no plural"},
+    {"frase": "tá com ele", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+    {"frase": "levaram tudo quando prenderam ele", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+    {"frase": "estou sem o rg", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+    {"frase": "roubaram a carteira dele", "tipo": "nao_tenho", "esperado": "atendimento_humano"},
+
+    {"frase": "não sei", "tipo": "nao_sei", "esperado": "explica_onde_achar_rg"},
+    {"frase": "n sei", "tipo": "nao_sei", "esperado": "explica_onde_achar_rg"},
+    {"frase": "sei não", "tipo": "nao_sei", "esperado": "explica_onde_achar_rg"},
+    {"frase": "sei la", "tipo": "nao_sei", "esperado": "explica_onde_achar_rg"},
+    {"frase": "nao lembro o numero", "tipo": "nao_sei", "esperado": "explica_onde_achar_rg"},
+    {"frase": "esqueci", "tipo": "nao_sei", "esperado": "explica_onde_achar_rg"},
+    {"frase": "nem ideia", "tipo": "nao_sei", "esperado": "explica_onde_achar_rg"},
+    {"frase": "Não", "tipo": "nao_sei", "esperado": "explica_onde_achar_rg"},
+    {"frase": "NÃO SEI!!!", "tipo": "nao_sei", "esperado": "explica_onde_achar_rg"},
+    {"frase": "não sei", "tipo": "nao_sei", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
+    {"frase": "não tenho mesmo", "tipo": "nao_tenho", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
+
+    {"frase": "Não tenho certeza", "tipo": "ainda_vai_procurar", "esperado": "explica_onde_achar_rg"},
+    {"frase": "Nao encontrei ainda, vou procurar", "tipo": "ainda_vai_procurar", "esperado": "explica_onde_achar_rg"},
+    {"frase": "ainda não tenho, vou pedir pra minha mãe", "tipo": "ainda_vai_procurar", "esperado": "explica_onde_achar_rg"},
+
+    {"frase": "pode passar", "tipo": "pedido_atendimento", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
+    {"frase": "sim", "tipo": "pedido_atendimento", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
+    {"frase": "Sim, por favor", "tipo": "pedido_atendimento", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
+    {"frase": "quero falar com um atendente", "tipo": "pedido_atendimento", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
+    {"frase": "não", "tipo": "pedido_atendimento", "esperado": "atendimento_humano", "contexto": "depois_da_explicacao"},
+    {"frase": "pode passar", "tipo": "pedido_atendimento", "esperado": "recusa_formato", "nota": "sem a explicação antes, não é pedido (#538)"},
+
+    {"frase": "vou falar com a família", "tipo": "conversa_sobre_achar", "esperado": "recusa_formato", "contexto": "depois_da_explicacao", "nota": "não encerra (revisão do PR #751); a mensagem de recusa não é a ideal, sem decisão"},
+    {"frase": "minha mãe passa o número depois", "tipo": "conversa_sobre_achar", "esperado": "recusa_formato", "contexto": "depois_da_explicacao", "nota": "não encerra (revisão do PR #751); a mensagem de recusa não é a ideal, sem decisão"},
+
+    {"frase": "pra que vc precisa do rg?", "tipo": "pergunta_de_volta", "esperado": "recusa_formato", "nota": "fora da #538: pede IA ou o RAG (#418)"},
+    {"frase": "rg?", "tipo": "pergunta_de_volta", "esperado": "recusa_formato", "nota": "fora da #538: pede IA ou o RAG (#418)"},
+    {"frase": "o que é rg?", "tipo": "pergunta_de_volta", "esperado": "recusa_formato", "nota": "fora da #538: pede IA ou o RAG (#418)"},
+
+    {"frase": "só tenho a certidão de nascimento", "tipo": "outro_documento", "esperado": "recusa_formato", "nota": "fora da #538: pede IA ou o RAG (#418)"},
+    {"frase": "tenho a carteira de trabalho dele", "tipo": "outro_documento", "esperado": "recusa_formato", "nota": "fora da #538: pede IA ou o RAG (#418)"},
+
+    {"frase": "não sei se é esse: 123456789", "tipo": "misturada", "esperado": "recusa_formato", "nota": "com número, nunca entra na regra do \"não sei\" (#538)"},
+    {"frase": "o meu rg é 112233445 mas o dele eu n sei", "tipo": "misturada", "esperado": "recusa_formato", "nota": "uma regra que pegasse o número buscaria a pessoa errada (T9)"},
+    {"frase": "ele nasceu em 1995 e o rg é 123456789", "tipo": "misturada", "esperado": "recusa_formato", "nota": "uma regra que juntasse os números erraria (T9)"}
+  ]
+}

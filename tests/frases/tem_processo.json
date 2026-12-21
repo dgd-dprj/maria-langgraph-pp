@@ -1,0 +1,44 @@
+{
+  "pergunta": "tem_processo",
+  "texto_da_pergunta": "Você tem o número do processo da pessoa que está presa?",
+  "fluxo": "pessoa-presa",
+  "acoes": {
+    "sim": "pergunta o número do processo",
+    "nao": "pula para a pergunta do RG"
+  },
+  "tipos": {
+    "sim_curto": "o sim do botão ou digitado curto (controle)",
+    "sim_com_palavras": "o sim dito com outras palavras",
+    "nao_curto": "o não do botão ou digitado curto (controle)",
+    "nao_com_palavras": "o não dito com outras palavras",
+    "nao_sei": "a pessoa não sabe se tem"
+  },
+  "frases": [
+    {"frase": "true", "tipo": "sim_curto", "esperado": "sim", "nota": "o botão Sim da Tykhe"},
+    {"frase": "Sim", "tipo": "sim_curto", "esperado": "sim"},
+    {"frase": "sim", "tipo": "sim_curto", "esperado": "sim"},
+    {"frase": "SIM", "tipo": "sim_curto", "esperado": "sim"},
+    {"frase": "s", "tipo": "sim_curto", "esperado": "sim"},
+    {"frase": " sim ", "tipo": "sim_curto", "esperado": "sim"},
+
+    {"frase": "tenho", "tipo": "sim_com_palavras", "esperado": "sim", "pendente": "sem issue: só \"sim\", \"s\", \"true\" e \"yes\" são sim (resposta_eh_sim)"},
+    {"frase": "sim tenho", "tipo": "sim_com_palavras", "esperado": "sim", "pendente": "sem issue: só \"sim\", \"s\", \"true\" e \"yes\" são sim (resposta_eh_sim)"},
+    {"frase": "Sim, tenho", "tipo": "sim_com_palavras", "esperado": "sim", "pendente": "sem issue: só \"sim\", \"s\", \"true\" e \"yes\" são sim (resposta_eh_sim)"},
+    {"frase": "tenho sim", "tipo": "sim_com_palavras", "esperado": "sim", "pendente": "sem issue: só \"sim\", \"s\", \"true\" e \"yes\" são sim (resposta_eh_sim)"},
+    {"frase": "sim.", "tipo": "sim_com_palavras", "esperado": "sim", "pendente": "sem issue: \"sim.\" com ponto é falso, como na versão TypeScript"},
+    {"frase": "claro", "tipo": "sim_com_palavras", "esperado": "sim", "pendente": "sem issue: só \"sim\", \"s\", \"true\" e \"yes\" são sim (resposta_eh_sim)"},
+    {"frase": "ss", "tipo": "sim_com_palavras", "esperado": "sim", "pendente": "sem issue: só \"sim\", \"s\", \"true\" e \"yes\" são sim (resposta_eh_sim)"},
+
+    {"frase": "false", "tipo": "nao_curto", "esperado": "nao", "nota": "o botão Não da Tykhe"},
+    {"frase": "Não", "tipo": "nao_curto", "esperado": "nao"},
+    {"frase": "nao", "tipo": "nao_curto", "esperado": "nao"},
+    {"frase": "n", "tipo": "nao_curto", "esperado": "nao"},
+
+    {"frase": "não tenho", "tipo": "nao_com_palavras", "esperado": "nao"},
+    {"frase": "nao tenho nao", "tipo": "nao_com_palavras", "esperado": "nao"},
+    {"frase": "ainda não", "tipo": "nao_com_palavras", "esperado": "nao"},
+
+    {"frase": "não sei", "tipo": "nao_sei", "esperado": "nao", "nota": "sem o número, a Maria segue pelo RG"},
+    {"frase": "não sei o número", "tipo": "nao_sei", "esperado": "nao", "nota": "sem o número, a Maria segue pelo RG"}
+  ]
+}

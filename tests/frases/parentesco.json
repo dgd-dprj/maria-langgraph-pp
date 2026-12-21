@@ -1,0 +1,59 @@
+{
+  "pergunta": "parentesco",
+  "texto_da_pergunta": "Qual seu parentesco com a pessoa presa?",
+  "fluxo": "pessoa-presa",
+  "acoes": {
+    "Mãe": "valor da lista", "Pai": "valor da lista", "Irmão": "valor da lista", "Irmã": "valor da lista",
+    "Esposo(a)": "valor da lista", "Ex-esposo(a)": "valor da lista", "Companheiro(a)": "valor da lista",
+    "Filho(a)": "valor da lista", "Amigo(a)": "valor da lista", "Primo(a)": "valor da lista", "Tio(a)": "valor da lista",
+    "Sobrinho(a)": "valor da lista", "Avô/Avó": "valor da lista", "Cunhado(a)": "valor da lista",
+    "Sogro(a)": "valor da lista", "Neto(a)": "valor da lista", "Genro/Nora": "valor da lista", "Outro": "valor da lista",
+    "pergunta_curta": "\"meu filho\": pergunta se é a mãe ou o pai (#438)",
+    "ia_decide": "a regra não lê; a IA classifica numa lista fechada (#212)"
+  },
+  "tipos": {
+    "parente_direto": "o parentesco numa palavra ou com \"sou a/o\"",
+    "jeito_de_whatsapp": "abreviado, sem acento, com risada ou emoji escrito",
+    "pela_familia": "o parentesco dito por outro parente (\"marido da filha dele\")",
+    "precisa_perguntar": "não dá para saber se quem fala é a mãe ou o pai",
+    "ia_decide": "frase que pede interpretação: a regra deixa para a IA"
+  },
+  "frases": [
+    {"frase": "mãe", "tipo": "parente_direto", "esperado": "Mãe"},
+    {"frase": "sou a mãe dele", "tipo": "parente_direto", "esperado": "Mãe"},
+    {"frase": "pai", "tipo": "parente_direto", "esperado": "Pai"},
+    {"frase": "sou irmã dele", "tipo": "parente_direto", "esperado": "Irmã"},
+    {"frase": "irmão", "tipo": "parente_direto", "esperado": "Irmão"},
+    {"frase": "esposa", "tipo": "parente_direto", "esperado": "Esposo(a)"},
+    {"frase": "sou a companheira dele", "tipo": "parente_direto", "esperado": "Companheiro(a)"},
+    {"frase": "tia", "tipo": "parente_direto", "esperado": "Tio(a)"},
+    {"frase": "avó", "tipo": "parente_direto", "esperado": "Avô/Avó"},
+    {"frase": "amiga", "tipo": "parente_direto", "esperado": "Amigo(a)"},
+    {"frase": "sou o genro", "tipo": "parente_direto", "esperado": "Genro/Nora"},
+    {"frase": "sogra", "tipo": "parente_direto", "esperado": "Sogro(a)"},
+    {"frase": "ex mulher", "tipo": "parente_direto", "esperado": "Ex-esposo(a)"},
+
+    {"frase": "mae", "tipo": "jeito_de_whatsapp", "esperado": "Mãe"},
+    {"frase": "Mainha", "tipo": "jeito_de_whatsapp", "esperado": "Mãe"},
+    {"frase": "sou a mae dele", "tipo": "jeito_de_whatsapp", "esperado": "Mãe"},
+    {"frase": "vó", "tipo": "jeito_de_whatsapp", "esperado": "Avô/Avó"},
+    {"frase": "irma", "tipo": "jeito_de_whatsapp", "esperado": "Irmã"},
+    {"frase": "sou a mãe dele kkk", "tipo": "jeito_de_whatsapp", "esperado": "Mãe", "pendente": "sem issue: risada no fim da frase"},
+    {"frase": "mãe!", "tipo": "jeito_de_whatsapp", "esperado": "Mãe"},
+    {"frase": "MULHER DELE", "tipo": "jeito_de_whatsapp", "esperado": "Esposo(a)"},
+
+    {"frase": "marido da filha dele", "tipo": "pela_familia", "esperado": "Genro/Nora"},
+    {"frase": "mãe da esposa dele", "tipo": "pela_familia", "esperado": "Sogro(a)"},
+    {"frase": "irmão da esposa dele", "tipo": "pela_familia", "esperado": "Cunhado(a)"},
+    {"frase": "filho do tio dele", "tipo": "pela_familia", "esperado": "Primo(a)"},
+
+    {"frase": "meu filho", "tipo": "precisa_perguntar", "esperado": "pergunta_curta"},
+    {"frase": "minha filha", "tipo": "precisa_perguntar", "esperado": "pergunta_curta"},
+    {"frase": "ele é meu irmão", "tipo": "precisa_perguntar", "esperado": "pergunta_curta"},
+
+    {"frase": "sou a mãe do joão", "tipo": "ia_decide", "esperado": "ia_decide", "nota": "nome próprio (#212)"},
+    {"frase": "filho da minha esposa", "tipo": "ia_decide", "esperado": "ia_decide", "nota": "filho ou enteado (#212)"},
+    {"frase": "não sei", "tipo": "ia_decide", "esperado": "ia_decide"},
+    {"frase": "nenhum", "tipo": "ia_decide", "esperado": "ia_decide"}
+  ]
+}

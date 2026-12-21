@@ -1,0 +1,32 @@
+{
+  "pergunta": "numero_processo",
+  "texto_da_pergunta": "Qual o número do processo? Informe apenas os números.",
+  "fluxo": "pessoa-presa",
+  "acoes": {
+    "consultar_processo": "vai ao Verde no formato CNJ (#624)",
+    "pede_de_novo": "\"Não consegui ler esse número de processo…\"; na 2ª vez segue como digitado (#624)"
+  },
+  "tipos": {
+    "processo_certo": "o número com 20 dígitos em formatos variados (controle)",
+    "processo_com_texto": "o número com palavras em volta",
+    "processo_incompleto": "faltam dígitos",
+    "sem_numero": "a pessoa não manda o número"
+  },
+  "frases": [
+    {"frase": "0000088-95.2026.8.19.0010", "tipo": "processo_certo", "esperado": "consultar_processo"},
+    {"frase": "00000889520268190010", "tipo": "processo_certo", "esperado": "consultar_processo"},
+    {"frase": "0000088 95 2026 8 19 0010", "tipo": "processo_certo", "esperado": "consultar_processo"},
+    {"frase": "0000088-95.2026.8.19.0010 ", "tipo": "processo_certo", "esperado": "consultar_processo"},
+
+    {"frase": "processo 0000088-95.2026.8.19.0010", "tipo": "processo_com_texto", "esperado": "consultar_processo"},
+    {"frase": "o número é 0000088-95.2026.8.19.0010", "tipo": "processo_com_texto", "esperado": "consultar_processo"},
+    {"frase": "nº 0000088-95.2026.8.19.0010 da vara", "tipo": "processo_com_texto", "esperado": "consultar_processo"},
+
+    {"frase": "0000088-95.2026", "tipo": "processo_incompleto", "esperado": "pede_de_novo"},
+    {"frase": "0000088-95.2026.8.19.001", "tipo": "processo_incompleto", "esperado": "pede_de_novo"},
+    {"frase": "123", "tipo": "processo_incompleto", "esperado": "pede_de_novo"},
+
+    {"frase": "não sei", "tipo": "sem_numero", "esperado": "pede_de_novo", "nota": "sem decisão: a pessoa tinha dito que tem o número"},
+    {"frase": "perdi o papel", "tipo": "sem_numero", "esperado": "pede_de_novo", "nota": "sem decisão: a pessoa tinha dito que tem o número"}
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "pergunta": "cpf",
+  "texto_da_pergunta": "Qual o seu CPF?",
+  "fluxo": "pessoa-presa e violência doméstica (subgrafo identificar_assistido)",
+  "acoes": {
+    "consultar_cpf": "vai ao Verde",
+    "recusa_digito": "\"Esse CPF não está certo. Confira os 11 números e escreva de novo.\", conta uma das 3 tentativas (#497)"
+  },
+  "tipos": {
+    "cpf_certo": "um CPF fictício que fecha a conta, em formatos variados (controle)",
+    "cpf_com_texto": "o CPF com palavras em volta",
+    "cpf_errado": "a conta dos dígitos verificadores não fecha",
+    "sem_cpf": "a pessoa não manda o CPF"
+  },
+  "frases": [
+    {"frase": "123.456.789-09", "tipo": "cpf_certo", "esperado": "consultar_cpf"},
+    {"frase": "12345678909", "tipo": "cpf_certo", "esperado": "consultar_cpf"},
+    {"frase": "529 982 247 25", "tipo": "cpf_certo", "esperado": "consultar_cpf"},
+    {"frase": "000.000.001-91", "tipo": "cpf_certo", "esperado": "consultar_cpf"},
+
+    {"frase": "meu cpf é 529.982.247-25", "tipo": "cpf_com_texto", "esperado": "consultar_cpf"},
+    {"frase": "cpf: 123.456.789-09", "tipo": "cpf_com_texto", "esperado": "consultar_cpf"},
+
+    {"frase": "123.456.789-00", "tipo": "cpf_errado", "esperado": "recusa_digito"},
+    {"frase": "11111111111", "tipo": "cpf_errado", "esperado": "recusa_digito"},
+    {"frase": "1234567890", "tipo": "cpf_errado", "esperado": "recusa_digito"},
+
+    {"frase": "não tenho cpf", "tipo": "sem_cpf", "esperado": "recusa_digito", "nota": "sem decisão: a mesma ideia da #538 na pergunta do CPF"},
+    {"frase": "não sei", "tipo": "sem_cpf", "esperado": "recusa_digito", "nota": "sem decisão: a mesma ideia da #538 na pergunta do CPF"}
+  ]
+}
