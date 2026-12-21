@@ -58,7 +58,18 @@ uv run python scripts/avaliacao/relatorio_mensal.py                     # o mês
 uv run python scripts/avaliacao/relatorio_mensal.py --ambiente release --inicio 2026-12-19T00:00 --fim 2026-12-21T10:00
 ```
 
-Detalhe em [`docs/banco-de-frases.md`](../docs/banco-de-frases.md). Na mesma pasta, `tom_desambiguacao.py` compara o tom da pergunta de desambiguação entre os modelos (#508; chama o Bedrock, custo e instruções no próprio arquivo).
+Detalhe em [`docs/banco-de-frases.md`](../docs/banco-de-frases.md).
+
+## `avaliacao/perguntas_com_ia.py` (issue #750)
+
+Avaliação das perguntas que a IA lê (hoje, o parentesco) contra as frases inventadas de `tests/frases/ia/`, com a mesma chamada da Maria. Obrigatória em toda mudança de prompt ou de modelo dessas perguntas. Sem `--executar`, só mostra o custo estimado; com ele, chama o Bedrock e para no teto (`--teto`, padrão US$ 0,30). Detalhe em [`docs/banco-de-frases.md`](../docs/banco-de-frases.md).
+
+```bash
+uv run python scripts/avaliacao/perguntas_com_ia.py              # só a estimativa
+uv run python scripts/avaliacao/perguntas_com_ia.py --executar   # com credencial que chame o Bedrock
+```
+
+Na mesma pasta, `tom_desambiguacao.py` compara o tom da pergunta de desambiguação entre os modelos (#508; chama o Bedrock, custo e instruções no próprio arquivo).
 
 ## `logs-prod.sh`
 
