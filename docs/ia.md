@@ -96,6 +96,15 @@ Resume o relato acumulado do orquestrador quando a desambiguação passa de um l
 
 A lista completa de variáveis está no [`README.md`](../README.md). Ver [`src/maria/ia/CLAUDE.md`](../src/maria/ia/CLAUDE.md) pras regras que não podem falhar (nunca logar dado sensível indo pro Bedrock, nunca remover o caminho mock).
 
+## Como a Maria aprende sem guardar conversas (#750)
+
+Não há fine-tuning nem treino com conversas reais: isso exigiria base legal e aprovação do encarregado de dados, e as conversas trazem dado de categoria especial (pessoa presa, vítima de violência doméstica). A melhoria é feita assim:
+- o relatório mensal (`scripts/avaliacao/relatorio_mensal.py`) mostra, só com contagens, onde as pessoas travam;
+- a equipe escreve frases inventadas parecidas no banco de frases (`tests/frases/`);
+- a regra ou o prompt muda, e o banco prova que melhorou sem piorar.
+
+Detalhe em [`banco-de-frases.md`](banco-de-frases.md).
+
 ## Modelo por ambiente e residência dos dados
 
 | Ambiente | Região | `BEDROCK_MODEL_ID` | Onde a inferência roda |
