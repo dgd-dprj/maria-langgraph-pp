@@ -68,7 +68,11 @@ Sem rede e sem custo. Mostra o acerto, a lista do que a Maria ainda não faz com
 
 Nos fluxos em produção, uma resposta é lida pela IA: o **parentesco** que a regra não lê ("a mãe dele é minha irmã", "ele é meu enteado"). A extração do relato livre está desligada na produção (`EXTRACAO_LIVRE_IA` ausente no Terraform), e a classificação do relato no orquestrador já tem a suíte própria (`tests/integracao/ia`).
 
-O banco tem um arquivo por pergunta (`tests/frases/ia/parentesco.json`, 43 frases inventadas em 2026-12-21). O esperado de cada frase é o valor que a Maria grava (o "nenhum" e o valor fora da lista viram "Outro"). Ele segue as regras já decididas: o prompt e as decisões da #212. Gíria e frase ambígua sem decisão ("sou a patroa dele", "sou mãe de criação dele") ficam fora, até a Nicole decidir.
+O banco tem um arquivo por pergunta (`tests/frases/ia/parentesco.json`, 37 frases inventadas em 2026-12-21). O esperado de cada frase é o valor que a Maria grava (o "nenhum" e o valor fora da lista viram "Outro"). Ele segue as regras já decididas: o prompt e as decisões da #212. Gíria e frase ambígua sem decisão ficam fora até a Nicole decidir. Hoje são estas:
+- **Gírias e criação:** "sou a patroa dele", "sou a mina dele", "sou noiva dele", "sou mãe de criação dele";
+- **Graus e parentes não listados:** "primo de segundo grau", "sou bisavó dele", "ele é meu afilhado";
+- **Sem parentesco claro:** "conheço ele da igreja" (Amigo(a) ou Outro?) e "sou eu mesmo" (a própria pessoa presa);
+- **Meio-irmão ou filho do padrasto:** "o pai dele era casado com a minha mãe".
 
 **No CI, sem custo** (`tests/scripts/test_perguntas_com_ia.py`), o teste confere:
 - o formato do arquivo e se o esperado está na lista do fluxo;
@@ -89,7 +93,8 @@ Como o roteiro funciona:
 - **A chamada:** é a mesma da Maria (`classificar_parentesco`), com o prompt, o sufixo do Qwen e a validação da saída.
 - **O modelo:** o padrão é o da produção (Qwen3 VL 235B, `sa-east-1`).
 - **As passadas:** cada frase roda `--passadas` vezes (padrão 3), porque a resposta do modelo varia. O relatório traz as respostas certas e as frases estáveis, as certas em todas as passadas.
-- **O custo:** a estimativa usa o preço do Haiku `us.` (US$ 1,10 e US$ 5,50 por milhão de tokens), o teto seguro, e é mostrada antes de rodar. Em 2026-12-21: US$ 0,16 para 3 passadas. O teto padrão é US$ 0,30 (`--teto`). O roteiro recusa se a estimativa passar do teto e para se o gasto real passar dele.
+- **A falha:** se a chamada falha (credencial, região, modelo sem acesso, cota), a Maria grava "Outro" e segue. No roteiro, a resposta sem tokens conta como **falha**, nunca como acerto, mesmo nas frases com esperado "Outro". Ela aparece à parte no relatório, e o roteiro sai com código 1.
+- **O custo:** a estimativa usa o preço do Haiku `us.` (US$ 1,10 e US$ 5,50 por milhão de tokens), o teto seguro, e é mostrada antes de rodar. Em 2026-12-21: US$ 0,13 para 3 passadas. O teto padrão é US$ 0,30 (`--teto`). O roteiro recusa se a estimativa passar do teto e para se o gasto real passar dele.
 - **O registro:** `--saida docs/avaliacoes/perguntas-com-ia.json` grava as respostas, que são só de frases inventadas, para comparar com a próxima mudança.
 - **O ambiente:** precisa de credencial AWS que chame o Bedrock e de `APP_ENV` diferente de `test`. Com `APP_ENV=test`, a Maria devolve a resposta simulada, e o roteiro se recusa a rodar.
 
