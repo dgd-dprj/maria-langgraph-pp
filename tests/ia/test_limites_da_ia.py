@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any, get_type_hints
+from typing import Any
 
 import pytest
 
@@ -125,53 +125,7 @@ async def test_limite_emocao_fora_das_nove_e_descartada(monkeypatch: pytest.Monk
     assert await ler_na_hora(RELATO) is None
 
 
-# ---- 2. Não decide desfecho: nenhuma função de IA devolve quem é atendido nem para onde a conversa vai ----------------
-
-
-# Os campos que decidem o fim da conversa nos fluxos e no orquestrador. Só o código do grafo grava estes campos.
-CAMPOS_DE_DESFECHO = {"statusFinal", "motivoHandoff", "handoff", "concluido", "regime", "direito", "prazo"}
-
-FUNCOES_DE_IA: list[Callable[..., Any]] = [
-    classificar_entre_opcoes,
-    classificar_multiplo_entre_opcoes,
-    classificar_fluxos_plausiveis,
-    classificar_necessidades_do_relato,
-    gerar_pergunta_desambiguacao,
-    extrair_campos_livre,
-    reescrever_pergunta,
-    sumarizar_relato,
-    pessoa_presa.classificar_parentesco,
-]
-
-
-def _campos_devolvidos(funcao: Callable[..., Any]) -> set[str]:
-    retorno = get_type_hints(funcao)["return"]
-    return set(get_type_hints(retorno))
-
-
-@pytest.mark.parametrize("funcao", FUNCOES_DE_IA, ids=lambda f: f.__name__)
-def test_limite_ia_nao_devolve_desfecho(funcao: Callable[..., Any]) -> None:
-    assert _campos_devolvidos(funcao) & CAMPOS_DE_DESFECHO == set()
-
-
-def test_limite_modulos_de_ia_nao_gravam_desfecho() -> None:
-    # A leitura de emoção devolve um rótulo (emoção, humor, risco) que só escolhe entre frases aprovadas pela equipe.
-    for modulo in (
-        _estruturado,
-        classificar,
-        classificar_fluxos,
-        classificar_necessidades,
-        desambiguar,
-        extrair,
-        reescrever,
-        sentimento,
-        sumarizar,
-    ):
-        codigo = Path(modulo.__file__ or "").read_text(encoding="utf-8")
-        assert not re.search(r"\b(statusFinal|motivoHandoff)\b", codigo), modulo.__name__
-
-
-# ---- 3. A falha da IA nunca quebra o fluxo: cada função devolve o valor seguro ----------------------------------------
+# ---- Cada função de IA, com o valor seguro dela (usadas nos limites 2, 3 e 5) ----------------------------------------
 
 
 FALHA: dict[str, tuple[Callable[[], Awaitable[Any]], Any]] = {
@@ -194,6 +148,66 @@ FALHA: dict[str, tuple[Callable[[], Awaitable[Any]], Any]] = {
     "reescrita": (lambda: reescrever_pergunta("rg", "Qual o RG?"), {"texto": "Qual o RG?", "viaIA": False}),
     "extracao": (lambda: extrair_campos_livre(RELATO), {"viaIA": False}),
 }
+
+
+# ---- 2. Não decide desfecho: o que a IA devolve não carrega o fim da conversa ----------------------------------------
+
+
+# Os campos do estado que decidem o fim da conversa (só o grafo grava), e outros que um modelo poderia inventar.
+CAMPOS_DE_DESFECHO = {"statusFinal": "concluido", "motivoHandoff": "x", "handoff": True, "regime": "aberto", "prazo": "amanhã"}
+
+# Uma resposta do modelo com o que cada função espera e, junto, os campos de desfecho.
+COM_DESFECHO = ferramenta(
+    {
+        "escolhaId": "a",
+        "idsPlausiveis": ["a"],
+        "quantidade": "uma",
+        "necessidades": [{"id": "a", "evidencia": "e", "evidenciaClara": True, "urgente": False, **CAMPOS_DE_DESFECHO}],
+        "pergunta": "Qual?",
+        "resumo": "r",
+        **CAMPOS_DE_DESFECHO,
+    }
+)
+
+# A extração livre espalha o que o modelo devolve; o fluxo só copia os quatro campos dela. Isso é conferido no fluxo:
+# tests/fluxos/test_pessoa_presa.py::test_750_cpf_extraido_pela_ia_nao_vai_ao_verde.
+SEM_EXTRACAO = [caso for caso in FALHA if caso != "extracao"]
+
+
+def _chaves(valor: Any) -> set[str]:
+    if isinstance(valor, dict):
+        return set(valor) | {c for v in valor.values() for c in _chaves(v)}
+    if isinstance(valor, list):
+        return {c for v in valor for c in _chaves(v)}
+    return set()
+
+
+@pytest.mark.parametrize("caso", SEM_EXTRACAO)
+async def test_limite_ia_nao_devolve_desfecho(ia: BedrockFalso, caso: str) -> None:
+    chamar, _ = FALHA[caso]
+    ia.roteirizar(COM_DESFECHO)
+    resultado = await (pessoa_presa.classificar_parentesco(RELATO) if caso == "parentesco" else chamar())
+    assert _chaves(resultado) & set(CAMPOS_DE_DESFECHO) == set()
+
+
+def test_limite_modulos_de_ia_nao_gravam_desfecho() -> None:
+    # A leitura de emoção devolve um rótulo (emoção, humor, risco) que só escolhe entre frases aprovadas pela equipe.
+    for modulo in (
+        _estruturado,
+        classificar,
+        classificar_fluxos,
+        classificar_necessidades,
+        desambiguar,
+        extrair,
+        reescrever,
+        sentimento,
+        sumarizar,
+    ):
+        codigo = Path(modulo.__file__ or "").read_text(encoding="utf-8")
+        assert not re.search(r"\b(statusFinal|motivoHandoff)\b", codigo), modulo.__name__
+
+
+# ---- 3. A falha da IA nunca quebra o fluxo: cada função devolve o valor seguro ----------------------------------------
 
 
 @pytest.mark.parametrize("caso", list(FALHA))
@@ -235,9 +249,12 @@ def _arquivos_de_ambiente() -> list[Path]:
     return [
         *RAIZ.glob("infra/**/*.tf"),
         *RAIZ.glob("infra/**/*.tfvars"),
-        *RAIZ.glob(".github/workflows/*.yml"),
-        *RAIZ.glob("docker-compose*.yml"),
+        *RAIZ.glob("infra/**/*.y*ml"),
+        *RAIZ.glob(".github/workflows/*.y*ml"),
+        *RAIZ.glob("docker-compose*.y*ml"),
         RAIZ / "Dockerfile",
+        # Só o exemplo versionado: o `.env` de cada pessoa é local e pode ligar as flags para testar.
+        RAIZ / ".env.example",
     ]
 
 
@@ -259,7 +276,17 @@ async def test_limite_texto_da_pessoa_nunca_vai_para_o_log(
     resposta_do_modelo = "resposta-sigilosa-do-modelo"
     capsys.readouterr()
     roteiros = (
-        ferramenta({"escolhaId": resposta_do_modelo, "idsPlausiveis": [resposta_do_modelo], "pergunta": resposta_do_modelo}),
+        ferramenta(
+            {
+                "escolhaId": resposta_do_modelo,
+                "idsPlausiveis": [resposta_do_modelo],
+                "quantidade": "uma",
+                "necessidades": [{"id": resposta_do_modelo, "evidencia": resposta_do_modelo}],
+                "pergunta": resposta_do_modelo,
+                "resumo": resposta_do_modelo,
+                "rg": resposta_do_modelo,
+            }
+        ),
         ferramenta({"pergunta": [resposta_do_modelo]}),
         ERRO_500,
     )
@@ -270,6 +297,7 @@ async def test_limite_texto_da_pessoa_nunca_vai_para_o_log(
     for saida in (f"{resposta_do_modelo} 9 9", RuntimeError(RELATO)):
         _sentimento_responde(monkeypatch, saida)
         await classificar_mensagem(RELATO)
+        await ler_na_hora(RELATO)
     capturado = capsys.readouterr()
     for trecho in ("relato-sigiloso-de-teste", "998877665", "123.456.789-09", resposta_do_modelo):
         assert trecho not in capturado.out
