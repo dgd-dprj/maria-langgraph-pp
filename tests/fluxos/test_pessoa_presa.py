@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from maria.fluxos.pessoa_presa import graph as pessoa_presa
 from maria.fluxos.pessoa_presa.graph import formatar_numero_cnj, obter_grafo
 from tests.fluxos.conftest import Fluxo, pergunta, texto
 
@@ -412,6 +413,22 @@ async def test_497_cpf_na_pergunta_do_rg_pede_o_rg_sem_consultar_o_verde() -> No
     assert texto(r) == TEXTO_RG_PARECE_CPF_1
     assert r.get("dadosApenado") is None, "não deveria ter consultado o Verde"
     assert r.get("tentativasRg") is None, "o CPF não gasta tentativa do Verde"
+
+
+async def test_750_cpf_extraido_pela_ia_nao_vai_ao_verde(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Limite da IA (#750, docs/ia.md): com a extração livre ligada, o RG que a IA tira do relato passa pela mesma regra
+    do RG digitado (#497). A IA não é a única barreira do dado sensível."""
+    monkeypatch.setenv("EXTRACAO_LIVRE_IA", "true")
+
+    async def extracao(_: str) -> dict[str, Any]:
+        return {"rg": "123.456.789-09", "viaIA": True}  # CPF fictício
+
+    monkeypatch.setattr(pessoa_presa, "extrair_campos_livre", extracao)
+    f = Fluxo(obter_grafo(), "teste-limites")
+    await f.iniciar()
+    r = await f.responder("meu irmão foi preso", "false")
+    assert texto(r) == TEXTO_RG_PARECE_CPF_1
+    assert r.get("dadosApenado") is None, "o CPF não pode ir ao Verde como RG"
 
 
 async def test_497_tres_cpfs_vao_para_o_atendimento_humano_como_rg_formato_invalido() -> None:
