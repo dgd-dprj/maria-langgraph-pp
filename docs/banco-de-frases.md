@@ -117,7 +117,7 @@ Onde a IA erra:
 - **Inverte a relação contada por outra pessoa da família.** "ele é casado com a minha filha" vira Genro/Nora, nas 3 passadas, em vez de Sogro(a). "o pai dele é meu irmão" vira Sobrinho(a), em vez de Tio(a).
 - **Madrasta descrita sem a palavra:** "sou a segunda esposa do pai dele" vira Sogro(a).
 
-Este PR não corrige nenhum desses erros. A correção é mudar o prompt, o que muda a produção, e por isso fica para outra issue, medida por este roteiro.
+A correção é mudar o prompt, o que muda a produção: está na #755, medida por este roteiro antes e depois.
 
 Para acrescentar uma pergunta com IA, crie o arquivo dela em `tests/frases/ia/`, a função que monta o prompt (`PROMPTS`) e a que chama o fluxo (`CHAMADAS_REAIS`) no roteiro.
 
