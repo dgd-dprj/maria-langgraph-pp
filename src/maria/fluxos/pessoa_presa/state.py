@@ -30,6 +30,9 @@ MotivoHandoffPessoaPresa = Literal[
     # #558 (decisão do Ícaro, 2026-11-26): o processo encontrado não é da pessoa do RG. Faltava aqui e virava
     # `inesperado` desde a #639 (#671).
     "processo_nao_vinculado_ao_rg",
+    # #538 (decisão da Nicole, 2026-11-18): a pessoa disse duas vezes que não sabe ou não tem o RG (ou pediu o
+    # atendimento humano depois da 1ª). Valor novo no contrato; a Tykhe encaminha pelo `destino`.
+    "rg_desconhecido",
 ]
 
 
@@ -77,3 +80,6 @@ class PessoaPresaState(TypedDict, total=False):
     # #624, fora dos 27 de develop: quantas vezes o número do processo foi recusado pelo formato (não fecha 20
     # dígitos). Na 2ª, o número segue ao Verde como digitado. Interno: não vai para os metadados.
     recusasProcessoFormato: int | None
+    # #538, fora dos 27 de develop: quantas vezes a pessoa disse que não sabe ou não tem o RG. Não conta como recusa
+    # pelo formato; na 2ª, a conversa vai para o atendimento humano. Interno: não vai para os metadados.
+    vezesRgDesconhecido: int | None

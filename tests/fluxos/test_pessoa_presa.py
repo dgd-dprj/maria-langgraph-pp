@@ -366,7 +366,8 @@ async def test_394_recusa_diz_a_tentativa_e_da_um_exemplo() -> None:
 async def test_394_terceira_recusa_vai_para_o_atendimento_humano_sem_consultar_o_verde() -> None:
     f = _fluxo()
     await f.iniciar()
-    r = await f.responder("false", "abc", "12/345", "não sei o RG")
+    # #538: "não sei o RG" tem caminho próprio desde a #538; a 3ª recusa aqui é um texto que não é RG.
+    r = await f.responder("false", "abc", "12/345", "rg?")
     assert pergunta(r) is None
     assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "rg_formato_invalido")
     assert r.get("dadosApenado") is None, "nenhuma consulta ao Verde"
@@ -464,6 +465,159 @@ async def test_497_evento_rg_parece_cpf_sem_o_numero(capsys: pytest.CaptureFixtu
     assert '"recusa":1' in linha.replace(" ", "")
     assert '"rg_recusado_formato"' not in saida
     assert "123.456.789-09" not in saida and "12345678909" not in saida
+
+
+# ---- #538: "não sei" ou "não tenho" na pergunta do RG --------------------------------
+# Decisão da Nicole (2026-11-18, revista em 2026-12-21 no teste local): quem **não tem** o RG vai na hora para o
+# atendimento humano (`motivoHandoff: rg_desconhecido`), sem a Maria perguntar de novo o que a pessoa já respondeu.
+# Quem **não sabe** recebe uma vez a explicação de onde achar o RG; na 2ª vez (ou com o pedido do atendimento), vai.
+# Nenhum dos dois conta como recusa pelo formato.
+
+TEXTO_RG_DESCONHECIDO = (
+    "Tudo bem. O RG fica na carteira de identidade da pessoa presa; se alguém da família tiver uma cópia, o número está "
+    "nela. Se você não tiver o documento agora, me diga que eu passo sua conversa para o atendimento humano."
+)
+MENSAGEM_HANDOFF_RG_DESCONHECIDO = (
+    "Tudo bem. Sem o RG, não consigo encontrar a pessoa presa por aqui. Vou passar sua conversa para o atendimento humano."
+)
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    ["não sei", "Não sei o RG dele", "n sei", "nem sei", "sei não", "sei lá", "não lembro", "esqueci", "NÃO SEI!!!"],
+)
+async def test_538_nao_sei_explica_uma_vez_e_nao_conta_como_recusa(resposta: str) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", resposta)
+    assert texto(r) == TEXTO_RG_DESCONHECIDO, resposta
+    assert r.get("recusasRgFormato") is None, "não conta como recusa pelo formato"
+    assert r.get("dadosApenado") is None, "não consulta o Verde"
+    assert r.get("rg") is None, "o texto não fica no estado"
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        # A frase do teste local de 2026-12-21: a Maria perguntava de novo o que a pessoa já tinha respondido.
+        "Não tenho RG da pessoa presa, só sei o nome todo",
+        "não tenho",
+        "Não tenho o RG",
+        "nao tenho esse documento",
+        "não temos",
+        "perdi",
+        "perdeu tudo",
+        "não acho o documento",
+        "ficou na delegacia",
+        "o documento tá com ele",
+        "está com a polícia",
+        "levaram os documentos dele",
+        "foi apreendido",
+        "estou sem o rg",
+    ],
+)
+async def test_538_nao_tenho_vai_na_hora_para_o_atendimento_humano(resposta: str) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", resposta)
+    assert pergunta(r) is None, f"não pergunta de novo: {resposta}"
+    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "rg_desconhecido"), resposta
+    assert r["mensagemFinal"] == MENSAGEM_HANDOFF_RG_DESCONHECIDO
+    assert r.get("dadosApenado") is None, "não consulta o Verde"
+    assert r.get("rg") is None, "o texto não fica no estado"
+
+
+@pytest.mark.parametrize("resposta", ["abc", "rg?", "pra que vc precisa do rg?", "só tenho a certidão 12"])
+async def test_538_outras_respostas_continuam_sendo_recusa_pelo_formato(resposta: str) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", resposta)
+    assert texto(r).startswith("Não consegui ler esse RG (tentativa 1 de 3)."), resposta
+
+
+async def test_538_com_numero_nao_entra_na_regra() -> None:
+    """A resposta com número nunca entra na regra (texto da issue): vai ao Verde se for só número, senão é recusa."""
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "não sei se é esse: 123456789")
+    assert texto(r).startswith("Não consegui ler esse RG (tentativa 1 de 3).")
+
+
+@pytest.mark.parametrize("segunda", ["não sei", "não tenho", "esqueci"])
+async def test_538_nao_sei_e_depois_nao_sei_ou_nao_tenho_vai_para_o_atendimento_humano(segunda: str) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "não sei", segunda)
+    assert pergunta(r) is None
+    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "rg_desconhecido")
+    assert r["mensagemFinal"] == MENSAGEM_HANDOFF_RG_DESCONHECIDO
+    assert r.get("dadosApenado") is None, "nenhuma consulta ao Verde"
+    assert r.get("rg") is None
+
+
+@pytest.mark.parametrize("pedido", ["pode passar", "Quero falar com um atendente", "sim", "Sim, por favor", "atendimento humano"])
+async def test_538_depois_da_primeira_vez_o_pedido_do_atendimento_encaminha(pedido: str) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "não sei", pedido)
+    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "rg_desconhecido"), pedido
+
+
+async def test_538_pedido_do_atendimento_sem_ter_dito_nao_sei_e_recusa_pelo_formato() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "pode passar")
+    assert texto(r).startswith("Não consegui ler esse RG (tentativa 1 de 3).")
+
+
+async def test_538_rg_certo_depois_do_nao_sei_segue_normal() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "não sei", "11.111.111-111")
+    assert re.search("Confirma que a pessoa presa é", texto(r))
+
+
+async def test_538_recusas_e_nao_sei_contam_separado() -> None:
+    """Duas recusas pelo formato e um "não sei" não chegam às 3 recusas; a recusa seguinte é a 3ª."""
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("false", "abc", "12/345", "não sei")
+    assert texto(r) == TEXTO_RG_DESCONHECIDO
+    r = await f.responder("xyz")
+    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "rg_formato_invalido")
+
+
+@pytest.mark.parametrize(
+    ("respostas", "tipos"),
+    [
+        (["ficou na delegacia"], ["nao_tem"]),
+        (["não sei", "esqueci"], ["nao_sabe", "nao_sabe"]),
+        (["não sei", "pode passar"], ["nao_sabe", "pediu_atendimento"]),
+    ],
+)
+async def test_538_evento_rg_desconhecido_com_o_tipo_e_sem_o_texto(
+    capsys: pytest.CaptureFixture[str], respostas: list[str], tipos: list[str]
+) -> None:
+    f = _fluxo()
+    await f.iniciar()
+    capsys.readouterr()
+    await f.responder("false", *respostas)
+    saida = capsys.readouterr().out
+    linhas = [x for x in (y.replace(" ", "") for y in saida.splitlines()) if '"evento":"rg_desconhecido"' in x]
+    assert len(linhas) == len(tipos)
+    for vez, (linha, tipo) in enumerate(zip(linhas, tipos, strict=True), start=1):
+        assert f'"vez":{vez}' in linha
+        assert f'"tipo":"{tipo}"' in linha
+    assert '"rg_recusado_formato"' not in saida
+    for resposta in respostas:
+        assert resposta.replace(" ", "") not in "".join(linhas)
+
+
+async def test_538_motivo_rg_desconhecido_e_conhecido() -> None:
+    """#639: motivo fora da lista vira `inesperado` e avisa a equipe; o novo precisa estar na lista."""
+    from maria.shared.motivos_handoff import motivo_do_handoff
+
+    assert motivo_do_handoff("rg_desconhecido") == "rg_desconhecido"
 
 
 # ---- #551: a confirmação do RG mostra o nome completo da pessoa presa -------------
