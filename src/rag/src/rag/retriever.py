@@ -153,6 +153,7 @@ class RecuperadorVerde:
         pasta: str | Path | None = None,
         callback_progresso: CallbackProgresso | None = None,
         tamanho_lote: int = 25,
+        sincronizar_completo: bool = False,
     ) -> dict[str, int]:
         """Gera embeddings apenas para documentos novos ou alterados, com acompanhamento de progresso."""
         if callback_progresso:
@@ -233,16 +234,22 @@ class RecuperadorVerde:
                     )
 
         if callback_progresso:
+            mensagem_persistencia = (
+                "Sincronizando pgvector e removendo documentos obsoletos..."
+                if sincronizar_completo
+                else "Finalizando persistência no pgvector preservando documentos existentes..."
+            )
             callback_progresso(
                 ProgressoIngest(
                     etapa="persistindo",
-                    mensagem="Sincronizando pgvector e removendo documentos obsoletos...",
+                    mensagem=mensagem_persistencia,
                     atual=len(documentos),
                     total=len(documentos),
                 )
             )
 
-        self.armazenamento.excluir_ids_ausentes({documento.id for documento in documentos})
+        if sincronizar_completo:
+            self.armazenamento.excluir_ids_ausentes({documento.id for documento in documentos})
         resumo = {"documentos": len(documentos), "embeddings_gerados": len(pendentes), "já_indexados": ja_indexados}
 
         if callback_progresso:
