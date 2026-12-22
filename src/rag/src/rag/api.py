@@ -44,6 +44,10 @@ app = FastAPI(title="RAG da API Verde", version="0.2.0", lifespan=lifespan)
 class BuscaRequest(BaseModel):
     consulta: str = Field(min_length=1, max_length=4000)
     limite: int = Field(default=3, ge=1, le=10)
+    busca_hibrida: bool | None = Field(
+        default=None,
+        description="Sem valor, usa RAG_BUSCA_HIBRIDA (exatamente 'true' ativa). Desligada por padrão.",
+    )
 
 
 class ExplicarRequest(BaseModel):
@@ -59,6 +63,11 @@ class ExplicarRequest(BaseModel):
 
 class DuvidaRequest(BaseModel):
     pergunta: str = Field(min_length=1, max_length=4000)
+    limite: int = Field(default=3, ge=1, le=10)
+    busca_hibrida: bool | None = Field(
+        default=None,
+        description="Sem valor, usa RAG_BUSCA_HIBRIDA (exatamente 'true' ativa). Desligada por padrão.",
+    )
 
 
 class CandidatoRequest(BaseModel):
@@ -194,7 +203,7 @@ def buscar(pedido: BuscaRequest) -> dict[str, Any]:
     if recuperador is None:
         raise HTTPException(status_code=503, detail="RAG ainda não inicializado.")
     try:
-        return {"resultados": recuperador.buscar(pedido.consulta, pedido.limite)}
+        return {"resultados": recuperador.buscar(pedido.consulta, pedido.limite, pedido.busca_hibrida)}
     except Exception as erro:
         raise HTTPException(status_code=500, detail=f"Falha na busca: {erro}") from erro
 
@@ -214,7 +223,7 @@ def responder_duvida(pedido: DuvidaRequest) -> dict[str, Any]:
     if explicador is None:
         raise HTTPException(status_code=503, detail="RAG ainda não inicializado.")
     try:
-        return explicador.responder_duvida(pedido.pergunta)
+        return explicador.responder_duvida(pedido.pergunta, limite=pedido.limite, busca_hibrida=pedido.busca_hibrida)
     except Exception as erro:
         raise HTTPException(status_code=500, detail=f"Falha ao responder a dúvida: {erro}") from erro
 
