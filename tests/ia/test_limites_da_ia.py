@@ -239,6 +239,37 @@ async def test_limite_numero_sai_do_texto_antes_da_leitura_de_emocao(monkeypatch
     assert "123.456.789-09" not in enviado
 
 
+async def test_limite_numero_e_email_saem_do_relato_antes_do_modelo(ia: BedrockFalso) -> None:
+    """#765: classificação, desambiguação, parentesco e resumo mandam ao Bedrock o relato sem CPF, RG, telefone nem e-mail."""
+    relato = f"{RELATO} telefone 21 99999-8888 e-mail ana@exemplo.com.br"
+    chamadas: list[Callable[[], Awaitable[Any]]] = [
+        lambda: classificar_entre_opcoes(relato, SIS, ["a"]),
+        lambda: classificar_multiplo_entre_opcoes(relato, SIS, ["a"]),
+        lambda: classificar_fluxos_plausiveis(relato, OPCOES),  # type: ignore[arg-type]
+        lambda: classificar_necessidades_do_relato(relato, OPCOES),  # type: ignore[arg-type]
+        lambda: gerar_pergunta_desambiguacao(relato, OPCOES),  # type: ignore[arg-type]
+        lambda: sumarizar_relato(relato),
+        lambda: _parentesco(relato),
+    ]
+    ia.roteirizar(ERRO_500)
+    for chamar in chamadas:
+        ia.requisicoes.clear()
+        await chamar()
+        assert ia.requisicoes, "a chamada não chegou ao Bedrock falso"
+        enviado = "".join(r.corpo_bruto.decode() for r in ia.requisicoes)
+        for sensivel in ("998877665", "123.456.789-09", "99999-8888", "ana@exemplo"):
+            assert sensivel not in enviado
+        assert "relato-sigiloso-de-teste" in enviado
+
+
+async def test_extracao_livre_segue_lendo_rg_e_numero_do_processo(ia: BedrockFalso, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A extração livre (desligada em todo ambiente) precisa dos números: é a única que não anonimiza o texto."""
+    monkeypatch.setenv("EXTRACAO_LIVRE_IA", "true")
+    ia.roteirizar(ferramenta({"rg": "998877665"}))
+    await extrair_campos_livre(RELATO)
+    assert "998877665" in ia.requisicoes[0].corpo_bruto.decode()
+
+
 # As duas funções que não conferem a saída da IA ficam desligadas em todos os ambientes. Ligar uma delas pede, antes,
 # conferir a saída: o parentesco extraído do relato iria para a Tykhe sem passar pela lista (#212), e a reescrita mudou o
 # sentido de perguntas na produção (2026-08-31).
