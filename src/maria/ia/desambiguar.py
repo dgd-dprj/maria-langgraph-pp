@@ -15,7 +15,7 @@ import re
 from typing import Any, NotRequired, TypedDict, cast
 
 from maria.ia._estruturado import avisar_saida_invalida, criar_modelo, definir_tokens, erro_para_log, esquema_objeto, invocar_estruturado
-from maria.ia.ajuste_qwen import SUFIXO_DESAMBIGUAR, SUFIXO_TOM_DESAMBIGUAR, com_ajuste_qwen
+from maria.ia.ajuste_qwen import SUFIXO_CLAREZA_DESAMBIGUAR, SUFIXO_DESAMBIGUAR, SUFIXO_TOM_DESAMBIGUAR, com_ajuste_qwen
 from maria.ia.tom import medir_tom
 from maria.shared import _js
 from maria.shared._js import AUSENTE
@@ -69,13 +69,14 @@ def sem_emoji(texto: str) -> str:
 
 def montar_sistema(candidatos: list[CandidatoParaDesambiguar]) -> str:
     """O prompt de sistema da desambiguação. Com o Qwen, ganha as regras dele: citar as opções em dúvida
-    (2026-11-12) e o tom acolhedor (#508). Com outro modelo, fica idêntico ao de antes."""
+    (2026-11-12), o tom acolhedor (#508) e a clareza (#414: mostrar que a pergunta da pessoa foi lida, não contradizer
+    o relato, até 25 palavras). Com outro modelo, fica idêntico ao de antes."""
     opcoes = "\n".join(f"- {c['nome']}: {c['descricao']}" for c in candidatos)
     sistema = f"""Você ajuda a Defensoria Pública do RJ a esclarecer qual tipo de atendimento uma pessoa precisa, quando o relato dela bate com mais de uma opção.
 Opções possíveis:
 {opcoes}
 Gere 1 pergunta curta, natural, em português, que ajude a pessoa a escolher entre essas opções — foque na diferença prática entre elas, sem citar nomes técnicos/internos."""  # noqa: E501
-    return com_ajuste_qwen(sistema, SUFIXO_DESAMBIGUAR + SUFIXO_TOM_DESAMBIGUAR)
+    return com_ajuste_qwen(sistema, SUFIXO_DESAMBIGUAR + SUFIXO_TOM_DESAMBIGUAR + SUFIXO_CLAREZA_DESAMBIGUAR)
 
 
 class ResultadoDesambiguacao(TypedDict):

@@ -10,9 +10,9 @@ from typing import Any
 import pytest
 
 from maria.ia import desambiguar
-from maria.ia.ajuste_qwen import SUFIXO_DESAMBIGUAR, SUFIXO_TOM_DESAMBIGUAR
+from maria.ia.ajuste_qwen import SUFIXO_CLAREZA_DESAMBIGUAR, SUFIXO_DESAMBIGUAR, SUFIXO_TOM_DESAMBIGUAR
 from maria.ia.desambiguar import CandidatoParaDesambiguar, montar_sistema, sem_emoji, tem_tema_sensivel
-from maria.ia.tom import medir_tom
+from maria.ia.tom import LIMITE_DE_PALAVRAS, medir_tom
 
 PRESA: CandidatoParaDesambiguar = {
     "id": "1",
@@ -35,14 +35,25 @@ EMPRESA: CandidatoParaDesambiguar = {
 def test_com_o_qwen_o_prompt_ganha_o_tom(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BEDROCK_MODEL_ID", "qwen.qwen3-vl-235b-a22b")
     sistema = montar_sistema([AGENDA, PRESA])
-    assert sistema.endswith(SUFIXO_DESAMBIGUAR + SUFIXO_TOM_DESAMBIGUAR)
+    assert sistema.endswith(SUFIXO_DESAMBIGUAR + SUFIXO_TOM_DESAMBIGUAR + SUFIXO_CLAREZA_DESAMBIGUAR)
     assert "acolhedor" in sistema and "nenhum emoji" in sistema
+
+
+def test_com_o_qwen_a_clareza_mostra_que_leu_sem_responder_414(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#414: a abertura que mostra que a pergunta foi lida não pode virar resposta, promessa nem prazo (limites da IA,
+    docs/ia.md), e o limite de palavras é o mesmo da métrica de tom."""
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "qwen.qwen3-vl-235b-a22b")
+    sistema = montar_sistema([AGENDA, PRESA])
+    assert "sem responder, sem prometer resultado e sem dar prazo" in sistema
+    assert "Não contradiga o que a pessoa contou" in sistema
+    assert f"No máximo {LIMITE_DE_PALAVRAS} palavras" in sistema
 
 
 def test_com_o_haiku_o_prompt_fica_como_antes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BEDROCK_MODEL_ID", "us.anthropic.claude-haiku-4-5-20251001-v1:0")
     sistema = montar_sistema([AGENDA, PRESA])
     assert SUFIXO_TOM_DESAMBIGUAR not in sistema and SUFIXO_DESAMBIGUAR not in sistema
+    assert SUFIXO_CLAREZA_DESAMBIGUAR not in sistema
     assert sistema.endswith("sem citar nomes técnicos/internos.")
 
 

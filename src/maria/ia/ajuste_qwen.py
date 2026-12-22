@@ -39,6 +39,17 @@ Na pergunta, cite as opções em dúvida pelo que as separa, de forma neutra e n
 SUFIXO_TOM_DESAMBIGUAR = """
 Tom: acolhedor, simples e gentil, como quem atende bem no balcão da Defensoria. Frases curtas, palavras do dia a dia, trate a pessoa por "você", sem termo jurídico. Pode usar um emoji discreto, menos quando uma das opções for violência doméstica ou pessoa presa: nesses casos, nenhum emoji."""  # noqa: E501
 
+# #414 (pedido da Nicole, 2026-12-22): os dois achados de clareza da medição da #760 (125 perguntas, 25 relatos
+# inventados, Qwen3 VL 235B). (1) Quem perguntou algo ("tenho direito a pensão?", "quanto tempo ele fica lá?") recebia
+# só a pergunta do assunto, como se não tivesse sido lido: 47 de 50. A abertura mostra que a pergunta foi lida, sem
+# responder: responder seria orientação ou previsão, fora dos limites da IA (docs/ia.md). (2) Uma pergunta contradizia o
+# relato ("antes de ele ser preso", para quem já está na cadeia). E 13 de 125 passavam de 25 palavras, quase todas
+# listando exemplos das duas opções.
+SUFIXO_CLAREZA_DESAMBIGUAR = """
+Se a pessoa fez uma pergunta no relato (quando, quanto tempo, se tem direito, o que fazer), comece com poucas palavras que mostrem que você leu, sem responder, sem prometer resultado e sem dar prazo. Por exemplo: "Para te ajudar com isso, preciso entender uma coisa:". Se ela não perguntou nada, não use essa abertura.
+Não contradiga o que a pessoa contou: as duas opções têm de caber no relato (se ela disse que alguém já está preso, não pergunte sobre antes da prisão).
+No máximo 25 palavras ao todo: cite as opções pelo que as separa, sem listar exemplos de cada uma."""  # noqa: E501
+
 # #212 (decisão da Nicole, 2026-11-12): o parentesco só da lista, sem inventar. Medido na comparação da #472, com 53
 # respostas no formato das da produção (1 a 4 palavras): o VL 235B foi de 48 para 60 de 61 (8 delas fora dos exemplos
 # do prompt), igual em 2 passadas. No Haiku, as mesmas regras derrubaram o acerto (52 de 61, contra 57,3 com o prompt
