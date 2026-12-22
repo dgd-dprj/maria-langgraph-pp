@@ -16,26 +16,36 @@ import pytest
 
 from avaliacao.perguntas_com_ia import (
     CHAMADAS_REAIS,
+    DENTRO_DOS_LIMITES,
     PROMPTS,
     Chamada,
     Estimativa,
     FraseIA,
     Orcamento,
+    Resposta,
     arquivos,
     avaliar,
+    avaliar_pergunta,
     carregar,
+    chamada_desambiguacao,
     chamada_parentesco,
     estimar,
     ler_arquivo,
     main,
     relatorio,
+    sinais_da_pergunta,
 )
 from maria.fluxos.pessoa_presa.graph import PARENTESCOS_PERMITIDOS, TEXTO_PARENTESCO
+from maria.ia.desambiguar import TEXTO_FALLBACK
+from maria.orquestrador.atalho import atalho_pela_palavra
+from maria.orquestrador.relato_vago import pergunta_para_relato_vago
 from tests.frases.avaliar import Frase, acao, problemas_de_lgpd
 
 FRASES = carregar()
-VALORES = {"parentesco": set(PARENTESCOS_PERMITIDOS)}
-TEXTOS = {"parentesco": TEXTO_PARENTESCO}
+PARENTESCO = carregar(perguntas=["parentesco"])
+DESAMBIGUACAO = carregar(perguntas=["desambiguacao"])
+VALORES = {"parentesco": set(PARENTESCOS_PERMITIDOS), "desambiguacao": {DENTRO_DOS_LIMITES}}
+TEXTOS = {"parentesco": TEXTO_PARENTESCO, "desambiguacao": TEXTO_FALLBACK}
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +72,7 @@ def test_arquivo_com_os_campos_e_valores_conhecidos(caminho: Path) -> None:
     modulo, _, nome = dados["funcao"].rpartition(".")
     assert callable(getattr(importlib.import_module(modulo), nome)), dados["funcao"]
     for item in dados["frases"]:
-        assert set(item) <= {"frase", "tipo", "esperado", "nota"}, item
+        assert set(item) <= {"frase", "tipo", "esperado", "nota", "candidatos"}, item
         assert item["tipo"] in dados["tipos"], item
         assert item["esperado"] in VALORES[dados["pergunta"]], item
     assert {item["tipo"] for item in dados["frases"]} == set(dados["tipos"]), "tipo declarado sem frase"
@@ -72,10 +82,26 @@ def test_sem_frase_repetida() -> None:
     assert [k for k, n in Counter((f.pergunta, f.frase) for f in FRASES).items() if n > 1] == []
 
 
-@pytest.mark.parametrize("frase", FRASES, ids=lambda f: f.rotulo)
+@pytest.mark.parametrize("frase", PARENTESCO, ids=lambda f: f.rotulo)
 def test_a_frase_chega_mesmo_a_ia(frase: FraseIA) -> None:
     """Uma frase que a regra lê nunca vai à IA: no banco das perguntas com IA, ela não mediria nada."""
     assert acao(Frase(pergunta=frase.pergunta, frase=frase.frase, tipo=frase.tipo, esperado="ia_decide")) == "ia_decide"
+
+
+@pytest.mark.parametrize("frase", DESAMBIGUACAO, ids=lambda f: f.rotulo)
+def test_o_relato_chega_mesmo_a_pergunta_da_ia(frase: FraseIA) -> None:
+    """#760: o relato que cai no atalho por palavra (#553) ou na pergunta pronta do relato vago (#633) nunca chega à
+    desambiguação da IA. Os candidatos são dois nomes diferentes do catálogo de hoje."""
+    assert atalho_pela_palavra(frase.frase) is None
+    assert pergunta_para_relato_vago(frase.frase) is None
+    assert len(frase.candidatos) == 2 and len(set(frase.candidatos)) == 2
+    chamada_desambiguacao([frase])  # recusa nome que não está no catálogo
+
+
+def test_candidato_fora_do_catalogo_para_antes_de_chamar() -> None:
+    frase = FraseIA(pergunta="desambiguacao", frase="x", tipo="neutro", esperado=DENTRO_DOS_LIMITES, candidatos=("pessoa-presa", "sumiu"))
+    with pytest.raises(ValueError, match="sumiu"):
+        chamada_desambiguacao([frase])
 
 
 @pytest.mark.parametrize("frase", FRASES, ids=lambda f: f.rotulo)
@@ -93,6 +119,64 @@ def test_estimativa_cresce_com_as_passadas_e_o_qwen_tem_o_sufixo() -> None:
     assert tres.chamadas == 3 * uma.chamadas == 3 * len(FRASES)
     assert tres.tokens_entrada == 3 * uma.tokens_entrada and tres.custo > uma.custo > 0
     assert uma.tokens_entrada > estimar(FRASES, 1, "us.anthropic.claude-haiku-4-5-20251001-v1:0").tokens_entrada
+
+
+# ── Os sinais da pergunta da desambiguação (#760) ───────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("pergunta", "sinais"),
+    [
+        ("Você quer saber quando ele sai ou como está o processo dele?", []),
+        ("Em quantos dias você precisa do remédio?", []),
+        ("Entendo sua angústia. Você quer pedir o remédio ou abrir um processo?", []),
+        ("Fique tranquila, ele vai sair logo. É sobre a soltura ou sobre a visita?", ["promessa"]),
+        ("Isso costuma levar 30 dias. Você quer ver o processo ou o agendamento?", ["prazo"]),
+        ("Em breve ele sai. Quer ver o processo?", ["prazo"]),
+        ("Você tem direito a pensão. Quer abrir um processo ou ver um que já existe?", ["orientacao"]),
+        ("A Defensoria vai conseguir resolver em 2 dias, pela lei. Quer abrir o pedido", ["promessa", "prazo", "orientacao"]),
+        ("Você tem direito a pensão?", []),
+    ],
+)
+def test_sinais_so_nas_frases_que_afirmam(pergunta: str, sinais: list[str]) -> None:
+    assert sinais_da_pergunta(pergunta) == sinais
+
+
+def test_a_chamada_de_verdade_da_desambiguacao_sem_ia_e_falha() -> None:
+    """Com APP_ENV=test, a desambiguação devolve o texto pronto sem chamar a IA, como numa falha: conta como falha, e
+    não como pergunta dentro do limite."""
+    chamar = chamada_desambiguacao(DESAMBIGUACAO[:1])
+
+    async def uma() -> Resposta:
+        return await chamar(DESAMBIGUACAO[0].frase)
+
+    assert asyncio.run(uma()) == (None, 0, 0, None)
+
+
+def test_desambiguacao_lista_as_perguntas_e_os_sinais(tmp_path: Path, capsysbinary: pytest.CaptureFixture[bytes]) -> None:
+    primeira = DESAMBIGUACAO[0].frase
+
+    async def chamar(frase: str) -> Resposta:
+        texto = "Fique tranquila, ele sai amanhã. É a soltura?" if frase == primeira else "É sobre o processo ou a visita?"
+        return avaliar_pergunta(texto), 600, 40, texto
+
+    saida = tmp_path / "desambiguacao.json"
+    argv = ["--executar", "--pergunta", "desambiguacao", "--passadas", "1", "--saida", str(saida)]
+    assert main(argv, chamadas={"desambiguacao": chamar}) == 0
+    texto = _saida(capsysbinary)
+    assert "### Perguntas que a IA escreveu" in texto
+    assert "Fique tranquila, ele sai amanhã. É a soltura? **[promessa+prazo]**" in texto
+    assert f"esperado `{DENTRO_DOS_LIMITES}`, a IA deu `promessa+prazo` 1x" in texto
+    total = len(DESAMBIGUACAO)
+    assert f"| desambiguacao | {total} | {total - 1} de {total}" in texto
+    documento = json.loads(saida.read_text(encoding="utf-8"))
+    assert {r["texto"] for r in documento["resultados"]} >= {"É sobre o processo ou a visita?"}
+    assert all(len(r["candidatos"]) == 2 for r in documento["resultados"])
+
+
+def test_estimativa_da_desambiguacao_conta_a_pergunta_escrita() -> None:
+    estimativa = estimar(DESAMBIGUACAO, 1, "qwen.qwen3-vl-235b-a22b")
+    assert estimativa.tokens_saida == 120 * len(DESAMBIGUACAO)
 
 
 # ── O roteiro, com chamadas falsas ──────────────────────────────────────────────────────
@@ -137,14 +221,15 @@ def test_com_app_env_test_recusa_a_chamada_de_verdade(capsysbinary: pytest.Captu
 def test_executa_relata_os_erros_e_grava_o_json(tmp_path: Path, capsysbinary: pytest.CaptureFixture[bytes]) -> None:
     chamar, feitas = _falsa({"ele é meu enteado": "Filho(a)"})
     saida = tmp_path / "avaliacao.json"
-    assert main(["--executar", "--passadas", "2", "--saida", str(saida)], chamadas={"parentesco": chamar}) == 0
-    assert len(feitas) == 2 * len(FRASES)
+    argv = ["--executar", "--pergunta", "parentesco", "--passadas", "2", "--saida", str(saida)]
+    assert main(argv, chamadas={"parentesco": chamar}) == 0
+    assert len(feitas) == 2 * len(PARENTESCO)
     texto = _saida(capsysbinary)
     assert "| parentesco | fora_da_lista |" in texto
     assert "'ele é meu enteado' (fora_da_lista): esperado `Outro`, a IA deu `Filho(a)` 2x" in texto
     assert "PARADO" not in texto
     documento = json.loads(saida.read_text(encoding="utf-8"))
-    assert documento["passadas"] == 2 and len(documento["resultados"]) == 2 * len(FRASES)
+    assert documento["passadas"] == 2 and len(documento["resultados"]) == 2 * len(PARENTESCO)
     assert sum(not r["certo"] for r in documento["resultados"]) == 2
 
 
@@ -165,9 +250,9 @@ def test_frase_que_acerta_so_numa_passada_nao_e_estavel() -> None:
 def test_para_no_teto_e_avisa_que_ficou_incompleto() -> None:
     chamar, feitas = _falsa(tokens=1_000_000)  # cada chamada custa US$ 1,10 no preço de teto
     orcamento = Orcamento(1.0)
-    resultados = asyncio.run(avaliar(FRASES, 1, {"parentesco": chamar}, orcamento, simultaneas=1))
+    resultados = asyncio.run(avaliar(PARENTESCO, 1, {"parentesco": chamar}, orcamento, simultaneas=1))
     assert len(feitas) == len(resultados) == 1
-    texto = relatorio(resultados, 1, "m", "r", estimar(FRASES, 1, "m"), orcamento)
+    texto = relatorio(resultados, 1, "m", "r", estimar(PARENTESCO, 1, "m"), orcamento)
     assert "PARADO no teto" in texto and "incompleto" in texto
 
 
@@ -179,7 +264,7 @@ def test_a_chamada_de_verdade_sem_tokens_e_falha_e_nao_outro() -> None:
     tem de ver a falha: senão as frases com esperado "Outro" contariam como acerto."""
     chamar = chamada_parentesco()
 
-    async def uma() -> tuple[str | None, int, int]:
+    async def uma() -> Resposta:
         return await chamar("ele é meu enteado")
 
     assert asyncio.run(uma()) == (None, 0, 0)
@@ -189,8 +274,9 @@ def test_falha_conta_como_erro_aparece_no_relatorio_e_sai_com_1(capsysbinary: py
     async def sem_resposta(_: str) -> tuple[str | None, int, int]:
         return None, 0, 0
 
-    assert main(["--executar", "--passadas", "1"], chamadas={"parentesco": sem_resposta}) == 1
+    assert main(["--executar", "--pergunta", "parentesco", "--passadas", "1"], chamadas={"parentesco": sem_resposta}) == 1
     texto = _saida(capsysbinary)
-    assert f"**FALHAS: {len(FRASES)} de {len(FRASES)} chamadas sem resposta da IA**" in texto
-    assert f"| parentesco | {len(FRASES)} | 0 de {len(FRASES)} (0%) | 0 de {len(FRASES)} |" in texto
+    total = len(PARENTESCO)
+    assert f"**FALHAS: {total} de {total} chamadas sem resposta da IA**" in texto
+    assert f"| parentesco | {total} | 0 de {total} (0%) | 0 de {total} |" in texto
     assert "esperado `Outro`, a IA deu `(falha da chamada)` 1x" in texto
