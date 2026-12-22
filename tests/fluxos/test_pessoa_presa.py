@@ -6,6 +6,7 @@ restaura o valor anterior (em develop, restaurar `undefined` grava a string
 "undefined"; nenhum teste depende disso).
 """
 
+import json
 import re
 from typing import Any
 
@@ -431,6 +432,86 @@ async def test_750_cpf_extraido_pela_ia_nao_vai_ao_verde(monkeypatch: pytest.Mon
     assert texto(r) == TEXTO_RG_PARECE_CPF_1
     assert r.get("dadosApenado") is None, "o CPF não pode ir ao Verde como RG"
     assert r.get("statusFinal") is None and r.get("motivoHandoff") is None, "a IA não decide o desfecho"
+
+
+RELATO_INVENTADO = "meu primo de segundo grau foi preso ontem"
+
+
+async def _com_extracao(monkeypatch: pytest.MonkeyPatch, extraido: dict[str, Any]) -> Fluxo:
+    """#759: o fluxo com a extração livre ligada e a resposta da IA simulada; devolve o fluxo depois do relato."""
+    monkeypatch.setenv("EXTRACAO_LIVRE_IA", "true")
+
+    async def extracao(_: str) -> dict[str, Any]:
+        return {**extraido, "viaIA": True}
+
+    monkeypatch.setattr(pessoa_presa, "extrair_campos_livre", extracao)
+    return Fluxo(obter_grafo(), "teste-759")
+
+
+def _descartes(saida: str) -> list[dict[str, Any]]:
+    return [json.loads(linha) for linha in saida.splitlines() if '"extracao_descartada"' in linha]
+
+
+@pytest.mark.parametrize("parentesco", ["Primo de segundo grau", None, 123, ""])
+async def test_759_parentesco_fora_da_lista_faz_a_maria_perguntar(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], parentesco: Any
+) -> None:
+    f = await _com_extracao(monkeypatch, {"temProcesso": False, "rg": "11111111111", "parentesco": parentesco})
+    await f.iniciar()
+    capsys.readouterr()
+    r = await f.responder(RELATO_INVENTADO)
+    assert re.search("Confirma que a pessoa presa é", texto(r))
+    r = await f.responder("Sim")
+    assert re.search("parentesco", texto(r)), "a Maria pergunta o parentesco, como faria sem a extração"
+    assert "parentesco" not in await f.estado()
+    [descarte] = _descartes(capsys.readouterr().out)
+    motivo = "fora_da_lista" if isinstance(parentesco, str) else "tipo_errado"
+    assert (descarte["campo"], descarte["motivo"]) == ("parentesco", motivo)
+    linha = json.dumps(descarte, ensure_ascii=False)
+    assert "segundo grau" not in linha and RELATO_INVENTADO not in linha, "o log não leva o valor nem o relato"
+
+
+@pytest.mark.parametrize(("parentesco", "esperado"), [("Primo(a)", "Primo(a)"), ("esposa", "Esposo(a)"), (" tia ", "Tio(a)")])
+async def test_759_parentesco_reconhecido_pula_a_pergunta(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], parentesco: str, esperado: str
+) -> None:
+    f = await _com_extracao(monkeypatch, {"temProcesso": False, "rg": "11111111111", "parentesco": parentesco})
+    await f.iniciar()
+    await f.responder(RELATO_INVENTADO)
+    r = await f.responder("Sim")
+    assert pergunta(r) is None, "sem pergunta do parentesco"
+    assert r["parentesco"] == esperado
+    assert (r["statusFinal"], r["motivoHandoff"]) == ("handoff_humano", "sem_numero_processo")
+    assert _descartes(capsys.readouterr().out) == []
+
+
+@pytest.mark.parametrize("tem_processo", ["false", "true", None, 0, "não"])
+async def test_759_tem_processo_que_nao_e_booleano_faz_a_maria_perguntar(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tem_processo: Any
+) -> None:
+    f = await _com_extracao(monkeypatch, {"temProcesso": tem_processo})
+    await f.iniciar()
+    capsys.readouterr()
+    r = await f.responder(RELATO_INVENTADO)
+    p = pergunta(r)
+    assert p is not None and p["tipo"] == "sim_nao"
+    assert re.search("número do processo", p["pergunta"]), "a Maria pergunta se tem processo"
+    [descarte] = _descartes(capsys.readouterr().out)
+    assert (descarte["campo"], descarte["motivo"]) == ("temProcesso", "tipo_errado")
+    # Quem responde "Não" segue para o RG, e não para o número do processo.
+    r = await f.responder("Não")
+    assert re.search("RG", texto(r))
+
+
+async def test_759_tem_processo_booleano_pula_a_pergunta(monkeypatch: pytest.MonkeyPatch) -> None:
+    f = await _com_extracao(monkeypatch, {"temProcesso": True})
+    await f.iniciar()
+    r = await f.responder(RELATO_INVENTADO)
+    assert re.search("Qual o número do processo", texto(r))
+    f = await _com_extracao(monkeypatch, {"temProcesso": False})
+    await f.iniciar()
+    r = await f.responder(RELATO_INVENTADO)
+    assert re.search("RG", texto(r)) and not re.search("número do processo", texto(r))
 
 
 async def test_497_tres_cpfs_vao_para_o_atendimento_humano_como_rg_formato_invalido() -> None:
