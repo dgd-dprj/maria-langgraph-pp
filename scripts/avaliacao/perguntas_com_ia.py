@@ -457,7 +457,7 @@ def main(argv: list[str] | None = None, chamadas: dict[str, Chamada] | None = No
     if args.saida:
         args.saida.parent.mkdir(parents=True, exist_ok=True)
         texto = json.dumps(documento(resultados, args.passadas, args.modelo, args.regiao, orcamento), ensure_ascii=False, indent=2)
-        args.saida.write_text(texto + "\n", encoding="utf-8")
+        args.saida.write_text(texto + "\n", encoding="utf-8", newline="\n")
     return 1 if any(r.falhou for r in resultados) else 0
 
 
