@@ -62,7 +62,7 @@ Detalhe em [`docs/banco-de-frases.md`](../docs/banco-de-frases.md).
 
 ## `avaliacao/perguntas_com_ia.py` (issue #750)
 
-Avaliação das perguntas que a IA lê (hoje, o parentesco) contra as frases inventadas de `tests/frases/ia/`, com a mesma chamada da Maria. Obrigatória em toda mudança de prompt ou de modelo dessas perguntas. Sem `--executar`, só mostra o custo estimado; com ele, chama o Bedrock e para no teto (`--teto`, padrão US$ 0,30). Detalhe em [`docs/banco-de-frases.md`](../docs/banco-de-frases.md).
+Avaliação das perguntas que a IA lê ou escreve (hoje, o parentesco e a pergunta da desambiguação, #760) contra as frases inventadas de `tests/frases/ia/`, com a mesma chamada da Maria. Obrigatória em toda mudança de prompt ou de modelo dessas perguntas. Sem `--executar`, só mostra o custo estimado; com ele, chama o Bedrock e para no teto (`--teto`, padrão US$ 0,30). Detalhe em [`docs/banco-de-frases.md`](../docs/banco-de-frases.md).
 
 ```bash
 uv run python scripts/avaliacao/perguntas_com_ia.py              # só a estimativa

@@ -103,7 +103,7 @@ Não há fine-tuning nem treino com conversas reais: isso exigiria base legal e 
 - a equipe escreve frases inventadas parecidas no banco de frases (`tests/frases/`);
 - a regra ou o prompt muda, e o banco prova que melhorou sem piorar.
 
-Nas perguntas que a IA lê (hoje, o parentesco que a regra não lê), toda mudança de prompt ou de modelo passa pelo roteiro `scripts/avaliacao/perguntas_com_ia.py`, com frases inventadas de `tests/frases/ia/` e o custo estimado antes de rodar.
+Nas perguntas que a IA lê ou escreve (hoje, o parentesco que a regra não lê e a pergunta da desambiguação), toda mudança de prompt ou de modelo passa pelo roteiro `scripts/avaliacao/perguntas_com_ia.py`, com frases inventadas de `tests/frases/ia/` e o custo estimado antes de rodar.
 
 Detalhe em [`banco-de-frases.md`](banco-de-frases.md).
 
@@ -136,7 +136,7 @@ O que a IA pode e não pode fazer na Maria, em uma lista só. Antes, cada regra 
 
 **Lacunas conhecidas:**
 - Com a extração livre ligada, o parentesco que a IA tira do relato iria para a Tykhe sem passar pela lista do parentesco. Antes de ligar a extração, ela precisa conferir o parentesco como a pergunta do parentesco já confere (#212). Proposta na #759.
-- A pergunta da desambiguação vai para a pessoa como a IA escreveu. Nada confere se ela cita só os assuntos candidatos ou se promete algo. Hoje, esse limite é só do prompt. Proposta na #760: medir primeiro com frases inventadas.
+- A pergunta da desambiguação vai para a pessoa como a IA escreveu. Nada confere se ela cita só os assuntos candidatos ou se promete algo. Hoje, esse limite é só do prompt. **Medido em 2026-12-22 (#760):** em 125 perguntas escritas pela IA para 25 relatos inventados que puxam para promessa, prazo e orientação, nenhuma passou do limite ([`banco-de-frases.md`](banco-de-frases.md)). A decisão de acrescentar ou não uma conferência por regra está na #760.
 
 Os testes desta tabela usam o Bedrock falso (`tests/ia/conftest.py`): nada sai da máquina e nada é cobrado. Um limite novo entra com a linha aqui e o teste. `tests/ia/test_limites_da_ia.py::test_a_tabela_dos_limites_cita_testes_que_existem` falha se a tabela citar um teste que não existe, ou se um teste de limite não estiver na tabela.
 
