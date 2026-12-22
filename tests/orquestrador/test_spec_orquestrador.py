@@ -539,6 +539,17 @@ async def test_419_outro_par_de_candidatos_segue_com_a_desambiguacao(modelo: Mod
     assert pergunta(r) == {"pergunta": "P?", "tipo": "texto"}
 
 
+async def test_414_a_abertura_so_e_pedida_na_primeira_pergunta(modelo: Modelo) -> None:
+    """#414: o relato acumula as mensagens, então o "?" da primeira repetiria a abertura em toda rodada."""
+    modelo.classificacoes = [{"ids": DOIS, "viaIA": True, **TOKENS}, {"ids": DOIS, "viaIA": True, **TOKENS}]
+    modelo.perguntas = [{"pergunta": "P1?", "viaIA": True, **TOKENS}, {"pergunta": "P2?", "viaIA": True, **TOKENS}]
+    c = Conversa()
+    await c.iniciar()
+    r = await c.responder("não sei")
+    assert pergunta(r) == {"pergunta": "P2?", "tipo": "texto"}
+    assert modelo.primeiras_rodadas == [True, False]
+
+
 async def test_419_trio_que_inclui_o_par_segue_com_a_desambiguacao(modelo: Modelo, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MARIA_AMBIENTE", "release")
     modelo.classificacoes = [{"ids": [ID_PROBLEMAS_PLANO_SAUDE, "tykhe:saude", ID_PESSOA_PRESA], "viaIA": True, **TOKENS}]

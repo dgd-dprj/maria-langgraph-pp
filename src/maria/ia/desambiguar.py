@@ -16,7 +16,13 @@ import re
 from typing import Any, NotRequired, TypedDict, cast
 
 from maria.ia._estruturado import avisar_saida_invalida, criar_modelo, definir_tokens, erro_para_log, esquema_objeto, invocar_estruturado
-from maria.ia.ajuste_qwen import SUFIXO_CLAREZA_DESAMBIGUAR, SUFIXO_DESAMBIGUAR, SUFIXO_TOM_DESAMBIGUAR, com_ajuste_qwen
+from maria.ia.ajuste_qwen import (
+    SUFIXO_CLAREZA_DESAMBIGUAR,
+    SUFIXO_DESAMBIGUAR,
+    SUFIXO_TOM_DESAMBIGUAR,
+    com_ajuste_qwen,
+    modelo_e_qwen,
+)
 from maria.ia.tom import ABERTURA_PERGUNTA_LIDA, medir_tom
 from maria.shared import _js
 from maria.shared._js import AUSENTE
@@ -57,23 +63,37 @@ TEMA_SENSIVEL = re.compile(r"\b(pessoa[- ]presa|pres[oa]s?|pris[aã]o|viol[eê]n
 EMOJI = re.compile("[\U0001f000-\U0001faff☀-➿⬀-⯿️‍]+")
 
 
-# #414: o relato em que a pessoa perguntou algo ("quanto tempo ele fica lá?", "quero saber se ele vai ser solto",
-# "tenho direito a pensão"). Só o que é pergunta: "queria saber do processo dele" é um pedido, e não leva a abertura.
+# #414: o relato em que a pessoa perguntou algo, também no jeito do WhatsApp, sem "?" nem acento ("quanto tempo ele
+# fica la", "qro saber se ele sai", "tem direito a pensao"). Só o que é pergunta: "queria saber do processo dele" é
+# pedido, e "não tenho direito a nada" é afirmação; nenhum dos dois leva a abertura. "Quando" sozinho fica de fora:
+# começa muito relato ("quando cheguei, ele me bateu"). Pergunta escrita de outro jeito, sem "?", fica sem abertura.
 PERGUNTA_NO_RELATO = re.compile(
-    r"\?|\b(quero|queria|gostaria de) saber (se|quando|quanto|quantos|quantas|qual|como|onde|o que|por que)\b|\btenho direito\b",
+    r"\?"
+    r"|\b(quero|queria|qro|gostaria de|preciso|pra|para) saber (se|quando|quanto|quantos|quantas|qual|como|onde|o que|por que)\b"
+    r"|(?<!n[aã]o )\b(tenho|tem|terei|vou ter) direito\b"
+    r"|\b(quanto tempo|ser[aá] que|como fa[cç]o|o que (eu )?(fa[cç]o|devo))\b",
     re.IGNORECASE,
 )
-JA_ABRE = re.compile(r"\s*(para|pra) te ajudar\b", re.IGNORECASE)
+JA_ABRE = re.compile(r"(para|pra) te ajudar\b", re.IGNORECASE)
+# As palavras com que a IA costuma começar a pergunta, que vão para minúscula depois dos dois-pontos. Outra palavra
+# (um nome próprio, "Defensoria") fica como veio: maiúscula depois de dois-pontos lê mal, mas não estraga a palavra.
+INICIO_COMUM = re.compile(r"(Você|Vocês|Voce|Vc|É|Quer|Prefere|Precisa|Qual|Sobre|Seria|Isso|Já|O|A|Tem)\b")
 
 
-def com_abertura(relato: str, pergunta: str) -> str:
+def _maiuscula_na_primeira_letra(texto: str) -> str:
+    """A primeira letra em maiúscula, mesmo depois de emoji ou aspas ("😊 você…" → "😊 Você…")."""
+    return re.sub(r"[^\W\d_]", lambda m: m.group().upper(), texto, count=1)
+
+
+def com_abertura(relato: str, pergunta: str, *, primeira_rodada: bool = True) -> str:
     """A pergunta da IA com a abertura que mostra que a pergunta da pessoa foi lida (#414), só quando ela perguntou
-    algo. Sem resposta, promessa ou prazo: a abertura é fixa, e a IA só pergunta."""
-    if not PERGUNTA_NO_RELATO.search(relato) or JA_ABRE.match(pergunta):
+    algo e só na primeira pergunta da desambiguação: o relato acumula as mensagens, e o "?" da primeira repetiria a
+    abertura em toda rodada. Sem resposta, promessa ou prazo: a abertura é fixa, e a IA só pergunta."""
+    pergunta = pergunta.strip()
+    if not primeira_rodada or not PERGUNTA_NO_RELATO.search(relato) or JA_ABRE.match(pergunta):
         # Avisada de que não abre a frase, a IA começou com minúscula em 9 de 125 ("você quer ajuda…", 2026-12-22).
-        return pergunta[:1].upper() + pergunta[1:]
-    # "Você quer…" vira "você quer…" depois dos dois-pontos; sigla ("SUS ou…") fica como está.
-    if len(pergunta) > 1 and pergunta[1].islower():
+        return _maiuscula_na_primeira_letra(pergunta)
+    if INICIO_COMUM.match(pergunta):
         pergunta = pergunta[0].lower() + pergunta[1:]
     return f"{ABERTURA_PERGUNTA_LIDA} {pergunta}"
 
@@ -110,7 +130,9 @@ class ResultadoDesambiguacao(TypedDict):
     tokensTotal: NotRequired[int]
 
 
-async def gerar_pergunta_desambiguacao(relato: str, candidatos: list[CandidatoParaDesambiguar]) -> ResultadoDesambiguacao:
+async def gerar_pergunta_desambiguacao(
+    relato: str, candidatos: list[CandidatoParaDesambiguar], *, primeira_rodada: bool = True
+) -> ResultadoDesambiguacao:
     # Em develop, este guard fica FORA do try.
     if os.environ.get("APP_ENV") == "test":
         return {"pergunta": TEXTO_FALLBACK, "viaIA": False}
@@ -132,9 +154,11 @@ async def gerar_pergunta_desambiguacao(relato: str, candidatos: list[CandidatoPa
             limpa = sem_emoji(pergunta)
             emoji_tirado = limpa != pergunta
             pergunta = limpa
-        # #414: a abertura só vai na pergunta escrita pela IA, e não no texto pronto das falhas de formato.
-        if isinstance(pergunta, str) and pergunta != TEXTO_FALLBACK:
-            pergunta = com_abertura(relato, pergunta)
+        # #414: a abertura só vai na pergunta escrita pela IA, e não no texto pronto das falhas de formato. Só com o
+        # Qwen, o único com as regras que a acompanham no prompt (até 18 palavras, sem frase de abertura própria):
+        # com outro modelo, a pergunta sai como antes.
+        if isinstance(pergunta, str) and pergunta != TEXTO_FALLBACK and modelo_e_qwen():
+            pergunta = com_abertura(relato, pergunta, primeira_rodada=primeira_rodada)
         if isinstance(pergunta, str):
             # #508 (2026-11-17): o tom da pergunta que a pessoa recebe, só em números, para o Visor. Sem o texto.
             # Sim e não vão como 1 e 0: o Logs Insights do Visor soma os campos direto (`sum(temAcolhimento)`).
