@@ -15,6 +15,8 @@ Reproduzido de develop, com issues abertas para depois da migração:
 Regra de `undefined` × `null` (spec 05, tabela 0.2): `temProcesso`,
 `numeroProcesso` e `parentesco` são guardados pela presença da chave; `rg` é
 conflito, decidido como divergência aceita (`None` é o undefined de develop).
+Desde a #759, o que a extração livre devolve é conferido antes (`conferir_extracao`): o `null` do modelo nesses campos
+não pula a pergunta. O `null` que vem da Tykhe (`dadosConhecidos`) segue a tabela 0.2.
 """
 
 from __future__ import annotations
@@ -386,6 +388,10 @@ def _parentesco_da_extracao(valor: Any) -> tuple[str | None, str | None]:
     palavras reconhecem ("esposa" vira "Esposo(a)"). Devolve o valor e, quando não passa, o motivo."""
     if not isinstance(valor, str):
         return None, "tipo_errado"
+    # "Outro" escrito pela IA quer dizer que ela não soube: a Maria pergunta. "Vizinho" ou "namorada", que as palavras
+    # leem como "Outro", valem, como na pergunta do parentesco.
+    if valor.strip() == "Outro":
+        return None, "fora_da_lista"
     if valor.strip() in PARENTESCOS_PERMITIDOS:
         return valor.strip(), None
     # "meu filho" pede a pergunta curta (mãe ou pai), que é a própria pergunta do parentesco: não pula.
@@ -399,8 +405,9 @@ def conferir_extracao(extraido: Mapping[str, Any]) -> Atualizacao:
     """#759: o que a extração livre grava na conversa. A IA não grava valor que a Maria não aceitaria da pessoa:
     - o parentesco passa pelas regras da pergunta do parentesco, e o que não passa faz a Maria perguntar;
     - o `temProcesso` só pula a pergunta quando é booleano. O texto "false" contaria como verdadeiro (`_js.verdadeiro`), e
-      a Maria pediria o número de quem disse que não tem processo.
-    O RG e o número do processo seguem como vieram: as regras deles conferem depois, como na resposta digitada.
+      a Maria pediria o número de quem disse que não tem processo;
+    - o RG e o número do processo só são gravados quando são texto com algo escrito. Um `null` no número pularia a
+      pergunta e consultaria o Verde com o número vazio. O formato deles é conferido depois, como na resposta digitada.
     Cada campo descartado vai ao log com o motivo, nunca com o valor nem o relato."""
     atualizacao: Atualizacao = {}
     for campo in ("temProcesso", "numeroProcesso", "rg", "parentesco"):
@@ -408,6 +415,8 @@ def conferir_extracao(extraido: Mapping[str, Any]) -> Atualizacao:
             continue
         valor, descarte = extraido[campo], None
         if campo == "temProcesso" and not isinstance(valor, bool):
+            descarte = "tipo_errado"
+        elif campo in ("numeroProcesso", "rg") and not (isinstance(valor, str) and valor.strip()):
             descarte = "tipo_errado"
         elif campo == "parentesco":
             valor, descarte = _parentesco_da_extracao(valor)

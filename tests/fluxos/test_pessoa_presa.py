@@ -452,7 +452,8 @@ def _descartes(saida: str) -> list[dict[str, Any]]:
     return [json.loads(linha) for linha in saida.splitlines() if '"extracao_descartada"' in linha]
 
 
-@pytest.mark.parametrize("parentesco", ["Primo de segundo grau", None, 123, ""])
+# "Outro" escrito pela IA é "não soube"; "meu filho" pede a pergunta de mãe ou pai, que é a própria pergunta do parentesco.
+@pytest.mark.parametrize("parentesco", ["Primo de segundo grau", None, 123, "", "Outro", "meu filho"])
 async def test_759_parentesco_fora_da_lista_faz_a_maria_perguntar(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], parentesco: Any
 ) -> None:
@@ -471,7 +472,9 @@ async def test_759_parentesco_fora_da_lista_faz_a_maria_perguntar(
     assert "segundo grau" not in linha and RELATO_INVENTADO not in linha, "o log não leva o valor nem o relato"
 
 
-@pytest.mark.parametrize(("parentesco", "esperado"), [("Primo(a)", "Primo(a)"), ("esposa", "Esposo(a)"), (" tia ", "Tio(a)")])
+@pytest.mark.parametrize(
+    ("parentesco", "esperado"), [("Primo(a)", "Primo(a)"), ("esposa", "Esposo(a)"), (" tia ", "Tio(a)"), ("vizinho", "Outro")]
+)
 async def test_759_parentesco_reconhecido_pula_a_pergunta(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], parentesco: str, esperado: str
 ) -> None:
@@ -512,6 +515,35 @@ async def test_759_tem_processo_booleano_pula_a_pergunta(monkeypatch: pytest.Mon
     await f.iniciar()
     r = await f.responder(RELATO_INVENTADO)
     assert re.search("RG", texto(r)) and not re.search("número do processo", texto(r))
+
+
+@pytest.mark.parametrize("valor", [None, 123, "", "   "])
+async def test_759_numero_do_processo_sem_texto_faz_a_maria_perguntar(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], valor: Any
+) -> None:
+    """Um `null` gravado pularia a pergunta do número e consultaria o Verde com o número vazio."""
+    f = await _com_extracao(monkeypatch, {"temProcesso": True, "numeroProcesso": valor})
+    await f.iniciar()
+    capsys.readouterr()
+    r = await f.responder(RELATO_INVENTADO)
+    assert re.search("Qual o número do processo", texto(r))
+    assert "numeroProcesso" not in await f.estado()
+    [descarte] = _descartes(capsys.readouterr().out)
+    assert (descarte["campo"], descarte["motivo"]) == ("numeroProcesso", "tipo_errado")
+
+
+@pytest.mark.parametrize("valor", [None, 123, ""])
+async def test_759_rg_sem_texto_faz_a_maria_perguntar_sem_gastar_tentativa(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], valor: Any
+) -> None:
+    f = await _com_extracao(monkeypatch, {"temProcesso": False, "rg": valor})
+    await f.iniciar()
+    capsys.readouterr()
+    r = await f.responder(RELATO_INVENTADO)
+    assert texto(r).startswith("Qual o RG da pessoa presa?"), "a pergunta do RG, sem recusa nem tentativa gasta"
+    assert r.get("tentativasRg") is None and r.get("recusasRgFormato") is None
+    [descarte] = _descartes(capsys.readouterr().out)
+    assert (descarte["campo"], descarte["motivo"]) == ("rg", "tipo_errado")
 
 
 async def test_497_tres_cpfs_vao_para_o_atendimento_humano_como_rg_formato_invalido() -> None:
