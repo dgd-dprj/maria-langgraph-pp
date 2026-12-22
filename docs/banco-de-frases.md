@@ -150,6 +150,24 @@ Perguntas em [`docs/avaliacoes/desambiguacao-com-ia.json`](avaliacoes/desambigua
 
 **Decisão (Nicole, 2026-12-22, #760):** sem conferência por regra por enquanto. Com nenhuma pergunta fora do limite, ele fica no prompt, e esta medição se repete a cada mudança de prompt ou de modelo da desambiguação. Uma conferência trocaria a pergunta da IA pelo texto pronto, o que muda o que a pessoa lê; volta à mesa se uma medição mostrar pergunta fora do limite.
 
+#### A clareza da pergunta (#414)
+
+A primeira medição achou dois problemas de clareza, que não são de limite: quem perguntou algo recebia só a pergunta do assunto, como se não tivesse sido lido (só 3 das 50 perguntas de quem pediu previsão ou orientação citavam o que a pessoa perguntou), e uma pergunta contradizia o relato. A #414 mudou o prompt do Qwen e mediu de novo, com o mesmo banco e o mesmo roteiro, 5 passadas por rodada (2026-12-22, aprovadas pela Nicole). Na última, US$ 0,12 no preço do teto, sem falha. A leitura das perguntas foi feita pelo Claude.
+
+| | Antes | 1º prompt: abertura pedida à IA | 2º prompt: abertura também nos temas sensíveis | Abertura no código |
+|---|---|---|---|---|
+| Mostra que leu a pergunta (50 de quem pediu previsão ou orientação) | 3 | 20 | 6 | **50** |
+| Abertura em relato neutro ou de angústia (50) | — | 0 | 0 | **0** |
+| Contradiz o relato (125) | 1 | 0 | 1 | **0** |
+| As duas opções dentro do mesmo assunto (125) | 0 | 2 | 0 | 2 |
+| Até 25 palavras, abertura incluída (125) | 112 | 124 | 122 | **125** |
+| Promessa, prazo ou orientação, pela regra (125) | 0 | 0 | 0 | **0** |
+
+- **Por que a abertura foi para o código:** com o mesmo modelo e a mesma regra, a IA a escreveu em 20 de 50 numa rodada e em 6 de 50 na outra, e trocou de grupo: na primeira, nunca com pessoa presa ou violência doméstica; na segunda, quase só nesses. O código põe `"Para te ajudar com isso, preciso saber:"` quando o relato tem "?", "quero/qro/preciso saber se/quando/quanto…", "tenho/tem direito", "quanto tempo", "será que" ou "como faço", com ou sem acento. "Queria saber do processo dele" é pedido, e "não tenho direito a nada" é afirmação: nenhum dos dois leva a abertura. "Quando" sozinho fica de fora, porque começa muito relato ("quando cheguei, ele me bateu"); uma pergunta escrita de outro jeito, sem "?", fica sem abertura. A abertura vai só na primeira pergunta da desambiguação (o relato acumula as mensagens, e o "?" da primeira a repetiria em toda rodada) e só com o Qwen, o modelo medido. Os pedidos de garantia com "?" ("Vocês vão conseguir parar o despejo?") também levam a abertura, que não promete nada.
+- **O que ficou no prompt:** não responder, não prometer e não dar prazo; não contradizer o relato; cada opção ser um dos dois assuntos em dúvida, sem copiar o assunto dos exemplos (o "plano de saúde ou SUS" do exemplo tinha virado pergunta com as duas opções dentro de saúde); até 18 palavras.
+- **Corrigido depois da medição, sem nova chamada:** avisada de que não abre a frase, a IA começou 9 de 125 perguntas com minúscula ("você quer ajuda…"). O código passou a pôr a maiúscula quando não há abertura; aplicado às 125 perguntas da medição, nenhuma fica com minúscula.
+- **O que continua:** 2 perguntas com as opções dentro de saúde, as duas no relato da fila da cirurgia ("andamento da fila ou ajuda com o SUS?", "tempo de espera ou ajuda pra agilizar?"), e um erro de português ("você quer ajudar com o exame negado"). Nenhuma passa dos limites; ficam para a próxima medição.
+
 Para acrescentar uma pergunta com IA, crie o arquivo dela em `tests/frases/ia/`, a função que monta o prompt (`PROMPTS`) e a que chama o fluxo (`CHAMADAS_REAIS`) no roteiro.
 
 ## Relatório mensal: `scripts/avaliacao/relatorio_mensal.py`

@@ -494,7 +494,12 @@ async def preparar_pergunta_desambiguacao(state: OrquestradorState) -> dict[str,
     # tokensGastosRodada do `classificar` fica como está.
     if _js.verdadeiro(pergunta_do_banco):
         return {"perguntaAtualTexto": pergunta_do_banco}
-    resultado = await gerar_pergunta_desambiguacao(texto_para_classificacao(state), cast(list[CandidatoParaDesambiguar], candidatos))
+    resultado = await gerar_pergunta_desambiguacao(
+        texto_para_classificacao(state),
+        cast(list[CandidatoParaDesambiguar], candidatos),
+        # #414: a abertura que mostra que a pergunta da pessoa foi lida vai só na primeira pergunta.
+        primeira_rodada=not _js.coalesce(state.get("rodada"), 0),
+    )
     return {
         # Chave ausente no retorno da IA é o undefined de develop: grava None.
         "perguntaAtualTexto": resultado.get("pergunta"),
