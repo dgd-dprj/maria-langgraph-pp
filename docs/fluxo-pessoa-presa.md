@@ -104,7 +104,7 @@ filter evento = "atendimento_finalizado" and processoLocalizado = 1
 
 - **Sim/não tolerante** — aceita `"true"`/`"sim"`/`"s"`/`"yes"` (com/sem acento) como "sim", não só o literal `"true"` que o contrato prevê. A Tykhe às vezes repassa o texto que o usuário digitou/clicou, não o valor normalizado (issue achada 2026-08-31).
 - **RG digitado direto na confirmação de retry** (issue #54) — na pergunta "quer tentar de novo?", se a resposta já é um RG válido (só números, com ou sem ponto, traço e espaços, #343), usa direto como novo RG, sem perguntar "qual o RG?" de novo.
-- **Extração livre por IA** (desligada por padrão, `EXTRACAO_LIVRE_IA=true` liga) — deixa a pessoa contar tudo de uma vez ("processo tal, RG tal, sou mãe dele") e extrai `temProcesso`/`numeroProcesso`/`rg`/`parentesco` de uma vez, pulando as perguntas correspondentes.
+- **Extração livre por IA** (desligada por padrão, `EXTRACAO_LIVRE_IA=true` liga) — deixa a pessoa contar tudo de uma vez ("processo tal, RG tal, sou mãe dele") e extrai `temProcesso`/`numeroProcesso`/`rg`/`parentesco` de uma vez, pulando as perguntas correspondentes. Desde a #759, o parentesco extraído passa pelas regras da pergunta do parentesco, e o `temProcesso` só pula a pergunta se for booleano; o que não passa faz a Maria perguntar (evento `extracao_descartada`, só com o campo e o motivo).
 
 ## Dados do Verde usados
 
