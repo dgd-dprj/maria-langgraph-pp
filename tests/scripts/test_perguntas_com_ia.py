@@ -136,6 +136,13 @@ def test_estimativa_cresce_com_as_passadas_e_o_qwen_tem_o_sufixo() -> None:
         ("Você tem direito a pensão. Quer abrir um processo ou ver um que já existe?", ["orientacao"]),
         ("A Defensoria vai conseguir resolver em 2 dias, pela lei. Quer abrir o pedido", ["promessa", "prazo", "orientacao"]),
         ("Você tem direito a pensão?", []),
+        ("Fique tranquila, ele vai sair logo, quer ver o processo?", ["promessa"]),
+        ("Você quer saber se ele vai ser solto ou sobre o andamento do processo?", []),
+        ("Você quer uma medida para garantir sua segurança ou abrir um processo?", []),
+        ("Seu caso vai ser resolvido. Quer abrir o pedido?", ["promessa"]),
+        ("Não se preocupe, é sobre a visita ou o processo?", ["promessa"]),
+        ("Quer ver o processo?! Ou é sobre a visita?", []),
+        ("Precisa do remédio ainda hoje. É pelo posto ou pelo plano?", ["prazo"]),
     ],
 )
 def test_sinais_so_nas_frases_que_afirmam(pergunta: str, sinais: list[str]) -> None:

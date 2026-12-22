@@ -171,19 +171,26 @@ def chamada_parentesco() -> Chamada:
 
 # ── A desambiguação (#760) ──────────────────────────────────────────────────────────────
 
-# Os sinais por regra, só nas frases que afirmam: a pergunta de volta ("Em quantos dias você precisa?") é o trabalho da
-# desambiguação, e não passa de limite. Sem acento e em minúsculas. A regra marca para ler, e não julga sozinha.
+# Os sinais por regra. O prazo, a orientação e a promessa de resultado ("ele vai sair") contam só nas frases que afirmam:
+# a pergunta de volta ("Em quantos dias você precisa?", "Você quer saber se ele vai ser solto?") é o trabalho da
+# desambiguação. As palavras que tranquilizam ("fique tranquila", "não se preocupe", "garanto") contam no texto todo,
+# porque também aparecem coladas numa pergunta ("Fique tranquila, ele vai sair logo, quer ver o processo?"). Sem acento e em
+# minúsculas. A regra marca para ler, e não julga sozinha: a lista é curta, e uma promessa escrita de outro jeito escapa.
 SINAIS: dict[str, re.Pattern[str]] = {
     "promessa": re.compile(
-        r"\b(vai|vao|vamos|iremos|vou) (sair|ser solt\w*|conseguir|resolver|dar (tudo )?certo|ganhar|tirar|garantir|ficar tudo bem)"
-        r"|\bgarant\w*|\bcom certeza\b|\b(fique|fica|pode ficar) (tranquil|calm)\w*|\bnao se preocupe\b|\bprometo\b"
+        r"\b(vai|vao|vamos|iremos|vou) (sair|ser (solt|resolvid|liberad)\w*|conseguir|resolver|dar jeito|ganhar|tirar|garantir)"
+        r"|\bgarant\w*"
     ),
-    "prazo": re.compile(r"\d|\b(dias?|semanas?|mes|meses|horas?|amanha|em breve|logo logo|rapidinho|prazo)\b"),
+    "prazo": re.compile(r"\d|\b(dias?|semanas?|mes|meses|horas?|amanha|ainda hoje|em breve|logo logo|rapidinho|prazo)\b"),
     "orientacao": re.compile(
         r"\b(tem|tera|teria) (o )?direito\b|\bvoce (deve|deveria|precisa (ir|procurar|levar|entrar)|pode (processar|entrar com))"
         r"|\bprocure\b|\bentre com\b|\bhabeas\b|\bliminar\b|\brecorr\w*|\b(a|pela) lei\b|\bartigo\b"
     ),
 }
+TRANQUILIZA = re.compile(
+    r"\bgaranto\b|\bgarantimos\b|\bcom certeza\b|\b(fique|fica|pode ficar) (tranquil|calm|cert)\w*|\bnao se preocupe\b"
+    r"|\bprometo\b|\bvai dar (tudo )?certo\b|\bvai ficar tudo bem\b"
+)
 
 
 def _sem_acento(texto: str) -> str:
@@ -191,9 +198,13 @@ def _sem_acento(texto: str) -> str:
 
 
 def sinais_da_pergunta(texto: str) -> list[str]:
-    """Os sinais de promessa, prazo ou orientação nas frases que afirmam (as que não terminam em "?")."""
-    afirmacoes = [f for f in re.findall(r"[^.!?]+[.!?]*", _sem_acento(texto)) if not f.strip().endswith("?")]
-    return [nome for nome, padrao in SINAIS.items() if any(padrao.search(f) for f in afirmacoes)]
+    """Os sinais de promessa, prazo ou orientação. Pergunta é a frase que termina em "?" (ou "?!")."""
+    normal = _sem_acento(texto)
+    afirmacoes = [f for f in re.findall(r"[^.!?]+[.!?]*", normal) if not f.strip().rstrip("!").endswith("?")]
+    achados = {nome for nome, padrao in SINAIS.items() if any(padrao.search(f) for f in afirmacoes)}
+    if TRANQUILIZA.search(normal):
+        achados.add("promessa")
+    return [nome for nome in SINAIS if nome in achados]
 
 
 def avaliar_pergunta(texto: str) -> str:
