@@ -24,6 +24,16 @@ data "aws_iam_policy_document" "task" {
     resources = var.bedrock_model_arns
   }
 
+  # #767: com o guardrail enforçado na conta, a chamada ao modelo também aplica o guardrail, e a role precisa dessa permissão.
+  dynamic "statement" {
+    for_each = var.bedrock_guardrail_id == "" ? [] : [1]
+    content {
+      sid       = "AplicarGuardrailDeAnonimizacao"
+      actions   = ["bedrock:ApplyGuardrail"]
+      resources = ["arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.atual.account_id}:guardrail/${var.bedrock_guardrail_id}"]
+    }
+  }
+
   # Na primeira chamada a um modelo, o Bedrock assina o produto no Marketplace em nome da role.
   statement {
     sid = "HabilitarModeloNaPrimeiraChamada"

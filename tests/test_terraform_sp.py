@@ -95,3 +95,14 @@ def test_o_papel_do_ci_le_os_segredos_do_email_para_o_plan_agendado() -> None:
     bloco = bloco[: bloco.index("}")]
     assert 'actions   = ["secretsmanager:GetSecretValue"]' in bloco
     assert "aws_secretsmanager_secret.email_nudecon.arn" in bloco and "aws_secretsmanager_secret.email_nudecon_prod.arn" in bloco
+
+
+def test_a_task_pode_aplicar_so_o_guardrail_de_anonimizacao() -> None:
+    """#767: `bedrock:ApplyGuardrail` só no ARN do guardrail, nunca em `*`; o documento é o mesmo do release e da produção."""
+    iam = _texto("iam.tf")
+    bloco = re.search(r'dynamic "statement"\s*\{(.*?)\n  \}\n', iam, re.S)
+    assert bloco is not None
+    assert '"bedrock:ApplyGuardrail"' in bloco.group(1)
+    assert "guardrail/${var.bedrock_guardrail_id}" in bloco.group(1)
+    assert '"*"' not in bloco.group(1)
+    assert "data.aws_iam_policy_document.task.json" in _texto("prod.tf")
