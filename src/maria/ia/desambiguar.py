@@ -1,8 +1,11 @@
 """Gera 1 pergunta que ajuda a distinguir entre candidatos ambíguos (issue #28),
 traduzido de `src/ia/desambiguar.ts`.
 
-As OPÇÕES (nome de cada fluxo) são montadas pelo chamador; só o texto da
-pergunta vem da IA, para nunca inventar uma opção que não existe no catálogo.
+Os candidatos (nome e descrição de cada fluxo) vêm do catálogo, escolhidos pelo
+chamador; a IA só escreve o texto da pergunta. Desde 2026-09-11 a pergunta vai à
+pessoa como texto, sem menu de opções: o que a IA escreve é o que a pessoa lê. Os
+limites desse texto (sem promessa, prazo nem orientação) ficam no prompt e são
+medidos com relatos inventados (`scripts/avaliacao/perguntas_com_ia.py`, #760).
 """
 
 from __future__ import annotations
