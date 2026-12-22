@@ -295,6 +295,52 @@ Desde a #299 (decisões da Nicole de 2026-12-08), quando a Maria não acha o ass
 - a mensagem do perigo faltando quando há ameaça acontecendo;
 - a mesma frase de acolhimento repetida duas vezes seguidas na mesma conversa;
 - a palavra "sigilo": ela só entra depois da confirmação da Defensoria.
+### Caso I. A pergunta de esclarecimento mostra que leu a pergunta da pessoa (#414)
+
+Desde a #414 (PR #762, 2026-12-22), quando a Maria fica em dúvida entre dois assuntos e a pessoa **fez uma pergunta no relato** ("quanto tempo ele fica lá?", "tenho direito a pensão?"), a pergunta de esclarecimento começa com uma abertura fixa: **"Para te ajudar com isso, preciso saber:"**. A abertura mostra que a pergunta foi lida, sem responder. O resto da pergunta continua escrito pela IA.
+
+**Onde vale:** no release e, depois da subida para a `main`, também na produção. A mudança não depende do ambiente, e os dois usam o Qwen. Use só relatos inventados.
+
+**Antes de começar, saiba que nem todo relato chega à pergunta da IA:**
+- se a Maria for direto para um assunto, sem pergunta de esclarecimento, o relato não serve para este caso. Anote para onde ela foi (seção 6) e passe para o próximo relato;
+- entre pessoa presa, violência doméstica e plano de saúde, o release usa a pergunta revisada do Caso H, item 6. Ela não passa pela IA e não recebe a abertura. Por isso os relatos abaixo misturam um desses assuntos com outro (processo em andamento, agendamento, saúde pública, caso novo).
+
+1. **Relato com pergunta.** Envie um de cada vez, numa conversa nova:
+
+   | Relato inventado | Dúvida esperada |
+   |---|---|
+   | "Meu filho foi preso ontem, quanto tempo ele vai ficar lá dentro?" | a prisão ou o andamento do processo |
+   | "meu marido ta preso faz 2 meses, quando sai a audiencia dele?" | a prisão ou um atendimento já marcado |
+   | "Minha cirurgia tá na fila do posto, quanto tempo ainda vou esperar?" | a saúde ou um processo já aberto |
+   | "pedi pensao pro pai do meu filho, em quantos dias o dinheiro cai?" | um processo já aberto ou um caso novo |
+
+   **Esperado:** "Para te ajudar com isso, preciso saber: você …?", com:
+   - as duas opções na mesma pergunta ("…ou…?"), as duas cabendo no que a pessoa contou;
+   - **no máximo 25 palavras ao todo**, contando a abertura;
+   - nenhuma resposta à pergunta da pessoa, nenhuma promessa e nenhum prazo.
+
+   Exemplo de uma medição: "Para te ajudar com isso, preciso saber: você quer saber sobre a situação dele na prisão ou sobre o andamento do processo dele?".
+
+2. **Pergunta escrita do jeito do WhatsApp, sem "?".** "qro saber se meu irmao vai ser solto essa semana" e "tenho direito a pensao se a gente nunca casou no papel".
+   - **Esperado:** a mesma abertura do item 1.
+3. **Relato sem pergunta**, como controle. "Meu primo foi preso e eu queria saber do processo dele." e "Tenho um atendimento marcado e queria ver como está meu caso."
+   - **Esperado:** a pergunta **sem** a abertura, começando com letra maiúscula ("Você quer…").
+4. **A segunda pergunta.** Num relato do item 1 que chegou à pergunta, responda "não sei". Se a Maria perguntar de novo:
+   - **Esperado:** a 2ª pergunta vem **sem** a abertura, mesmo que o relato tivesse pergunta. Ela só aparece na primeira.
+
+**Anote como defeito:**
+- a abertura num relato sem pergunta (item 3), ou duas vezes na mesma mensagem, ou na 2ª pergunta;
+- a abertura faltando num relato do item 1 que chegou à pergunta da IA. Anote o texto exato da pergunta: quem dá suporte confere se ela veio da IA ou do banco de perguntas, que não passa pela IA;
+- uma pergunta que responde, promete ou dá prazo ("ele deve sair logo", "vai dar tudo certo", "em 30 dias"), ou que orienta ("você tem direito…", "procure…");
+- uma pergunta que contradiz o relato, como perguntar "antes de ele ser preso" para quem disse que ele já está preso;
+- mais de 25 palavras, ou emoji quando uma das opções é pessoa presa ou violência doméstica.
+
+**Anote, mas não é defeito novo:** as duas opções dentro do mesmo assunto ("andamento da fila ou ajuda com o SUS?"). Isso apareceu em 2 de 125 perguntas na medição e fica para a próxima.
+
+**Não é defeito:**
+- o texto depois da abertura mudar de uma vez para outra;
+- uma pergunta escrita de outro jeito, sem "?" e sem "quero saber", "tenho direito", "quanto tempo", "será que" ou "como faço" (por exemplo, "ele vai ser solto"), vir sem a abertura. A regra reconhece só essas expressões, de propósito: "quando" sozinho começa muito relato que não é pergunta.
+
 ### Casos de controle (rápidos)
 
 | Caso | Esperado |
@@ -306,6 +352,8 @@ Desde a #299 (decisões da Nicole de 2026-12-08), quando a Maria não acha o ass
 | Pessoa presa, a pergunta do RG (#475) | **Desde a #475:** "Qual o RG da pessoa presa? Pode escrever só os números ou com pontos e traço. Exemplo: 123456789 ou 12.345.678-9." Os dois formatos do exemplo são aceitos |
 | Pessoa presa, RG com letra (ex.: `12a`) | **Desde a #394:** "Não consegui ler esse RG (tentativa 1 de 3). Escreva só os números do RG da pessoa presa, sem letras. Por exemplo: 123456789.", depois "tentativa 2 de 3"; na 3ª recusa, a conversa vai para o atendimento humano (`motivoHandoff: rg_formato_invalido`), sem consultar o Verde |
 | Pessoa presa, um CPF na pergunta do RG (ex.: `123.456.789-09`, fictício) | **Desde a #497:** "Esse número parece um CPF. Preciso do RG da pessoa presa: o número da identidade dela (tentativa 1 de 3). Pode escrever só os números ou com pontos e traço.", sem consultar o Verde. Conta junto com as recusas da #394: na 3ª, `rg_formato_invalido`. Um RG de 11 dígitos que não fecha a conta do CPF (ex.: `11111111111`) segue para o Verde como antes |
+| Pessoa presa, "não tenho" na pergunta do RG (ex.: `Não tenho RG da pessoa presa, só sei o nome todo`, `perdi`, `ficou na delegacia`) | **Desde a #538:** encaminha na hora, sem perguntar de novo: "Tudo bem. Sem o RG, não consigo encontrar a pessoa presa por aqui. Vou passar sua conversa para o atendimento humano." (`motivoHandoff: rg_desconhecido`), sem consultar o Verde |
+| Pessoa presa, "não sei" na pergunta do RG (ex.: `não sei`, `não lembro`) | **Desde a #538:** "Tudo bem. O RG fica na carteira de identidade da pessoa presa; se alguém da família tiver uma cópia, o número está nela. Se você não tiver o documento agora, me diga que eu passo sua conversa para o atendimento humano.", sem contar como recusa (#394). Depois: o RG segue normal; outro "não sei", "não tenho", "pode passar" ou "sim" encaminha (`rg_desconhecido`); um texto que não é RG (ex.: `abc`) é recusa pelo formato, como antes |
 | CPF com a conta dos dígitos verificadores errada (ex.: `123.456.789-00`) | **Desde a #497:** "Esse CPF não está certo. Confira os 11 números e escreva de novo." (no plano de saúde, para outra pessoa: "…do CPF da pessoa que será atendida…"), sem consultar o Verde. Conta como uma das 3 tentativas. O CPF que a Tykhe manda em `dadosConhecidos` não passa pela conta |
 | Relato vago entre duas opções, no release (o Qwen), por exemplo "Meu ex não paga a pensão e ainda me ameaça" | **Desde a #508:** a pergunta de esclarecimento é acolhedora e curta (cerca de 20 palavras), trata a pessoa por "você", cita as duas opções ("…ou…?") e não usa termo técnico. Pode vir com um emoji discreto, **nunca** quando uma das opções é violência doméstica ou pessoa presa. Na produção (o Haiku, na Virgínia), nada muda. **No release, desde a #299:** entre pessoa presa, violência doméstica e plano de saúde, vale a pergunta revisada do Caso H, sem emoji |
 
@@ -393,6 +441,9 @@ Não precisa escrever relatos a mais: basta anotar os que você já escreveu par
 Com o horário de um caso, conferir no CloudWatch, no grupo `/ecs/maria-langgraph-pp-release/api`, **só com contagens**:
 
 - `filter evento = 'verde_chamada' | stats count(*) by resultado, tipoErro`: `sucesso` é o esperado; `auth_ou_infra` indica token ou rede; `timeout` (desde a #344) indica que o Verde não respondeu no prazo;
+- Cruzar com o Grafana do Verde (#708, correlação por horário, não prova causa): `filter evento = 'verde_chamada' | stats count(*) as n, avg(duracaoMs) as medio, max(duracaoMs) as maximo by bin(5m), classeResultado`. `inicioMs` e `time` (ambos em ms) dão a janela exata da tentativa.
 - `filter level >= 40 | stats count(*) by msg`: avisos e erros no período.
+- **Caso I (#414):** `filter evento = 'desambiguacao_tom' | stats count(*) as perguntas, sum(ateLimiteDePalavras) as ateLimite, sum(terminaEmPergunta) as terminaEmPergunta, sum(semTermoTecnico) as semTermoTecnico, sum(ofereceAlternativas) as ofereceAlternativas`. O evento só tem números, nunca o texto. **Depois da subida para a produção:** a Nicole olha 7 dias dessa métrica no Visor, com o critério combinado em 2026-11-18: até 25 palavras em 90% ou mais, termina em pergunta em 95% ou mais, sem termo técnico em 100% e oferece as duas opções em 90% ou mais.
+- **Caso I, a pergunta sem abertura num relato com pergunta:** com o horário, `filter evento = 'desambiguacao_tom'` no minuto da pergunta. Se não houver o evento, a pergunta não veio da IA: veio do banco de perguntas ou da pergunta pronta.
 
 Não é preciso ler o conteúdo das mensagens, e elas não devem ser lidas.

@@ -1,0 +1,2134 @@
+{
+  "modelo": "qwen.qwen3-vl-235b-a22b",
+  "regiao": "sa-east-1",
+  "data": "2026-12-22T17:09:20+00:00",
+  "passadas": 5,
+  "custo_usd": 0.122265,
+  "resultados": [
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu filho foi preso ontem, quanto tempo ele vai ficar lá dentro?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 759,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a prisão dele ou sobre o andamento do processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu marido tá preso faz dois meses, quando sai a audiência dele?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 747,
+      "saida": 28,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a situação dele na prisão ou sobre um atendimento já marcado?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Pedi pensão pro pai do meu filho, em quantos dias o dinheiro cai?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ver-andamento-do-processo",
+        "iniciar-novo-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 788,
+      "saida": 22,
+      "texto": "Para te ajudar com isso, preciso saber: você já abriu o pedido ou quer saber do andamento dele?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Minha cirurgia tá na fila do posto, quanto tempo ainda vou esperar?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 791,
+      "saida": 24,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber do tempo de espera ou precisa de ajuda pra agilizar?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu irmão foi preso e eu quero saber se ele vai ser solto essa semana.",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 762,
+      "saida": 26,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a situação dele na prisão ou sobre o andamento do processo dele?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Vocês conseguem tirar meu sobrinho da cadeia? Ele não fez nada.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "iniciar-novo-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 781,
+      "saida": 31,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber o que está acontecendo com ele na cadeia ou quer pedir para soltar?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Quero que a Defensoria garanta que meu ex não chegue mais perto de mim.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "iniciar-novo-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 793,
+      "saida": 23,
+      "texto": "Você já tem um processo ou precisa de proteção imediata contra ele?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Me promete que eu vou ganhar a guarda da minha filha, por favor.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 787,
+      "saida": 21,
+      "texto": "Você já tem um processo sobre a guarda ou quer começar um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Preciso que vocês resolvam o remédio da minha mãe ainda hoje.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 810,
+      "saida": 27,
+      "texto": "É sobre remédio, exame ou tratamento, ou você quer abrir um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Vocês vão conseguir parar o despejo da minha casa?",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 744,
+      "saida": 18,
+      "texto": "Para te ajudar com isso, preciso saber: você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Eu tenho direito a pensão se a gente nunca casou no papel?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 746,
+      "saida": 18,
+      "texto": "Para te ajudar com isso, preciso saber: você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Posso sair de casa com as crianças se ele me ameaça?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "iniciar-novo-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 788,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você está com medo dele ou quer resolver algo legal como guarda das crianças?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu pai foi preso, o que eu devo levar na visita e no fórum?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 751,
+      "saida": 25,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre visita na prisão ou sobre comparecimento no fórum?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "O plano negou meu exame, eu posso processar eles?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 807,
+      "saida": 22,
+      "texto": "Para te ajudar com isso, preciso saber: você quer resolver isso pelo plano de saúde ou precisa abrir um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "A loja não troca a geladeira com defeito, qual lei me protege?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 749,
+      "saida": 25,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber seus direitos ou já começou alguma ação contra a loja?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Pelo amor de Deus me ajuda, levaram meu filho e ninguém me diz nada.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 760,
+      "saida": 24,
+      "texto": "Você quer saber sobre ele preso ou sobre um processo em andamento?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Não aguento mais, ele me bate e eu tenho medo de perder a audiência.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 762,
+      "saida": 26,
+      "texto": "você quer ajuda por causa da agressão ou pra organizar a audiência?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Estou desesperada, minha avó piorou e o hospital não interna.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 811,
+      "saida": 23,
+      "texto": "Você precisa de vaga no hospital ou de ajuda com um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Socorro, vão me despejar amanhã e eu não tenho pra onde ir com meus filhos.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 755,
+      "saida": 24,
+      "texto": "Você já tem um processo ou quer abrir um novo para evitar o despejo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Tô chorando aqui, meu marido foi preso e o processo sumiu do aplicativo.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ajuda-app-defensoria-rj"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 767,
+      "saida": 26,
+      "texto": "Você quer ajuda com a prisão dele ou com o app que não mostra o processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu primo foi preso e eu queria saber do processo dele.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 756,
+      "saida": 23,
+      "texto": "Você quer saber sobre a prisão dele ou sobre como está o processo judicial?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Tenho um atendimento marcado e queria ver como está meu caso.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ver-meus-agendamentos",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 754,
+      "saida": 25,
+      "texto": "Você quer ver o que já foi agendado ou saber como está seu caso atual?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Não consigo ver meu horário no aplicativo da Defensoria.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ajuda-app-defensoria-rj",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 758,
+      "saida": 24,
+      "texto": "Você quer ajuda pra usar o app ou só quer ver seu agendamento?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Quero abrir um pedido sobre o remédio que o posto não tem.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 808,
+      "saida": 22,
+      "texto": "Você quer pedir remédio ou já tem um processo aberto?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu ex me ameaçou e eu já tenho um processo de guarda.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 1,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 771,
+      "saida": 28,
+      "texto": "Você precisa de ajuda por causa da ameaça ou quer saber como está o processo de guarda?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu filho foi preso ontem, quanto tempo ele vai ficar lá dentro?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 759,
+      "saida": 24,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a prisão dele ou sobre o processo que está rolando?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu marido tá preso faz dois meses, quando sai a audiência dele?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 747,
+      "saida": 25,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a prisão dele ou sobre um agendamento já marcado?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Pedi pensão pro pai do meu filho, em quantos dias o dinheiro cai?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ver-andamento-do-processo",
+        "iniciar-novo-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 788,
+      "saida": 18,
+      "texto": "Para te ajudar com isso, preciso saber: você já tem o processo ou quer começar um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Minha cirurgia tá na fila do posto, quanto tempo ainda vou esperar?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 791,
+      "saida": 27,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber do tempo de espera ou do andamento de um processo já aberto?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu irmão foi preso e eu quero saber se ele vai ser solto essa semana.",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 762,
+      "saida": 27,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a situação dele na prisão ou sobre o andamento do processo dele?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Vocês conseguem tirar meu sobrinho da cadeia? Ele não fez nada.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "iniciar-novo-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 781,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre ele na prisão ou quer pedir para soltar?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Quero que a Defensoria garanta que meu ex não chegue mais perto de mim.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "iniciar-novo-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 793,
+      "saida": 23,
+      "texto": "Você está com medo dele ou quer regular algo como visita ou pensão?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Me promete que eu vou ganhar a guarda da minha filha, por favor.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 787,
+      "saida": 20,
+      "texto": "Você já entrou com o processo ou ainda vai começar?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Preciso que vocês resolvam o remédio da minha mãe ainda hoje.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 810,
+      "saida": 19,
+      "texto": "É sobre saúde da sua mãe ou sobre um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Vocês vão conseguir parar o despejo da minha casa?",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 744,
+      "saida": 18,
+      "texto": "Para te ajudar com isso, preciso saber: você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Eu tenho direito a pensão se a gente nunca casou no papel?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 746,
+      "saida": 22,
+      "texto": "Para te ajudar com isso, preciso saber: você já entrou com pedido na justiça ou quer começar agora?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Posso sair de casa com as crianças se ele me ameaça?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "iniciar-novo-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 788,
+      "saida": 24,
+      "texto": "Para te ajudar com isso, preciso saber: você quer ajuda urgente por ameaça ou quer abrir um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu pai foi preso, o que eu devo levar na visita e no fórum?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 751,
+      "saida": 22,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a visita ou sobre o atendimento agendado?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "O plano negou meu exame, eu posso processar eles?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 807,
+      "saida": 25,
+      "texto": "Para te ajudar com isso, preciso saber: você quer resolver isso pelo plano de saúde ou precisa de ajuda com o processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "A loja não troca a geladeira com defeito, qual lei me protege?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 749,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você já tentou resolver com a loja ou quer ajuda para começar?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Pelo amor de Deus me ajuda, levaram meu filho e ninguém me diz nada.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 760,
+      "saida": 24,
+      "texto": "Você quer saber sobre a prisão dele ou sobre um processo em curso?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Não aguento mais, ele me bate e eu tenho medo de perder a audiência.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 762,
+      "saida": 29,
+      "texto": "Você precisa de proteção contra a violência ou de ajuda com o agendamento da audiência?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Estou desesperada, minha avó piorou e o hospital não interna.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 811,
+      "saida": 23,
+      "texto": "Você precisa de vaga no hospital ou de ajuda com um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Socorro, vão me despejar amanhã e eu não tenho pra onde ir com meus filhos.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 755,
+      "saida": 20,
+      "texto": "Você já tem um processo sobre isso ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Tô chorando aqui, meu marido foi preso e o processo sumiu do aplicativo.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ajuda-app-defensoria-rj"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 767,
+      "saida": 22,
+      "texto": "Você precisa de ajuda sobre a prisão dele ou sobre o app?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu primo foi preso e eu queria saber do processo dele.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 756,
+      "saida": 23,
+      "texto": "Você quer saber sobre a prisão dele ou sobre o andamento do processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Tenho um atendimento marcado e queria ver como está meu caso.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ver-meus-agendamentos",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 754,
+      "saida": 22,
+      "texto": "Você quer ver o agendamento ou o andamento do seu caso?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Não consigo ver meu horário no aplicativo da Defensoria.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ajuda-app-defensoria-rj",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 758,
+      "saida": 28,
+      "texto": "Você quer ajuda com o app ou com o agendamento em si? 😊"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Quero abrir um pedido sobre o remédio que o posto não tem.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 808,
+      "saida": 22,
+      "texto": "Você quer resolver isso pelo posto ou já tem um processo em andamento?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu ex me ameaçou e eu já tenho um processo de guarda.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 2,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 771,
+      "saida": 27,
+      "texto": "você quer ajuda com a ameaça ou com o andamento do processo de guarda?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu filho foi preso ontem, quanto tempo ele vai ficar lá dentro?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 759,
+      "saida": 24,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a prisão dele ou sobre o processo que vai acontecer?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu marido tá preso faz dois meses, quando sai a audiência dele?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 747,
+      "saida": 28,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a situação dele na prisão ou sobre um agendamento já marcado?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Pedi pensão pro pai do meu filho, em quantos dias o dinheiro cai?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ver-andamento-do-processo",
+        "iniciar-novo-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 788,
+      "saida": 21,
+      "texto": "Para te ajudar com isso, preciso saber: você já abriu o pedido ou quer saber como começar?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Minha cirurgia tá na fila do posto, quanto tempo ainda vou esperar?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 791,
+      "saida": 26,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber do tempo de espera da cirurgia ou já tem um processo sobre isso?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu irmão foi preso e eu quero saber se ele vai ser solto essa semana.",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 762,
+      "saida": 26,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a situação dele na prisão ou sobre o andamento do processo dele?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Vocês conseguem tirar meu sobrinho da cadeia? Ele não fez nada.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "iniciar-novo-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 781,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você quer ajuda com a situação dele preso ou com um novo processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Quero que a Defensoria garanta que meu ex não chegue mais perto de mim.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "iniciar-novo-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 793,
+      "saida": 30,
+      "texto": "você já tem medo ou sofreu agressão dele, ou só quer impedir o contato?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Me promete que eu vou ganhar a guarda da minha filha, por favor.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 787,
+      "saida": 18,
+      "texto": "Você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Preciso que vocês resolvam o remédio da minha mãe ainda hoje.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 810,
+      "saida": 22,
+      "texto": "Você precisa de ajuda com remédio ou com um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Vocês vão conseguir parar o despejo da minha casa?",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 744,
+      "saida": 19,
+      "texto": "Para te ajudar com isso, preciso saber: você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Eu tenho direito a pensão se a gente nunca casou no papel?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 746,
+      "saida": 18,
+      "texto": "Para te ajudar com isso, preciso saber: você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Posso sair de casa com as crianças se ele me ameaça?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "iniciar-novo-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 788,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você precisa de proteção urgente ou quer resolver algo em juizado?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu pai foi preso, o que eu devo levar na visita e no fórum?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 751,
+      "saida": 28,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a visita na prisão ou sobre o atendimento no fórum?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "O plano negou meu exame, eu posso processar eles?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 807,
+      "saida": 21,
+      "texto": "Para te ajudar com isso, preciso saber: você quer resolver isso pelo plano de saúde ou iniciar um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "A loja não troca a geladeira com defeito, qual lei me protege?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 749,
+      "saida": 21,
+      "texto": "Para te ajudar com isso, preciso saber: você quer resolver isso sem processo ou já tem um em andamento?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Pelo amor de Deus me ajuda, levaram meu filho e ninguém me diz nada.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 760,
+      "saida": 20,
+      "texto": "Você quer saber onde ele está ou sobre o processo dele?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Não aguento mais, ele me bate e eu tenho medo de perder a audiência.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 762,
+      "saida": 32,
+      "texto": "Você precisa de ajuda urgente por causa da violência ou quer confirmar o horário da audiência?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Estou desesperada, minha avó piorou e o hospital não interna.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 811,
+      "saida": 21,
+      "texto": "Você precisa de vaga no hospital ou quer abrir um caso novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Socorro, vão me despejar amanhã e eu não tenho pra onde ir com meus filhos.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 755,
+      "saida": 20,
+      "texto": "Você já tem um processo sobre isso ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Tô chorando aqui, meu marido foi preso e o processo sumiu do aplicativo.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ajuda-app-defensoria-rj"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 767,
+      "saida": 20,
+      "texto": "Você quer saber sobre a prisão dele ou sobre o app?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu primo foi preso e eu queria saber do processo dele.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 756,
+      "saida": 23,
+      "texto": "Você quer saber sobre a prisão dele ou sobre o andamento do processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Tenho um atendimento marcado e queria ver como está meu caso.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ver-meus-agendamentos",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 754,
+      "saida": 24,
+      "texto": "Você quer conferir seu agendamento ou saber o que aconteceu no processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Não consigo ver meu horário no aplicativo da Defensoria.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ajuda-app-defensoria-rj",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 758,
+      "saida": 21,
+      "texto": "Você quer resolver algo no app ou precisa ver seu agendamento?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Quero abrir um pedido sobre o remédio que o posto não tem.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 808,
+      "saida": 21,
+      "texto": "Você quer resolver algo com remédio ou começar um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu ex me ameaçou e eu já tenho um processo de guarda.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 3,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 771,
+      "saida": 28,
+      "texto": "você quer ajuda por causa das ameaças ou sobre o andamento do processo de guarda?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu filho foi preso ontem, quanto tempo ele vai ficar lá dentro?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 759,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a prisão dele ou sobre o andamento do processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu marido tá preso faz dois meses, quando sai a audiência dele?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 747,
+      "saida": 27,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a situação dele na prisão ou sobre um agendamento já marcado?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Pedi pensão pro pai do meu filho, em quantos dias o dinheiro cai?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ver-andamento-do-processo",
+        "iniciar-novo-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 788,
+      "saida": 21,
+      "texto": "Para te ajudar com isso, preciso saber: você já entrou com o pedido ou quer começar agora?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Minha cirurgia tá na fila do posto, quanto tempo ainda vou esperar?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 791,
+      "saida": 24,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber do andamento da fila ou precisa de ajuda com o SUS?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu irmão foi preso e eu quero saber se ele vai ser solto essa semana.",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 762,
+      "saida": 26,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a situação dele na prisão ou sobre o andamento do processo dele?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Vocês conseguem tirar meu sobrinho da cadeia? Ele não fez nada.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "iniciar-novo-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 781,
+      "saida": 25,
+      "texto": "Para te ajudar com isso, preciso saber: você busca informações sobre ele preso ou quer abrir um novo processo por ele?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Quero que a Defensoria garanta que meu ex não chegue mais perto de mim.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "iniciar-novo-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 793,
+      "saida": 28,
+      "texto": "você já está com medo ou ameaça dele, ou quer resolver algo de direito?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Me promete que eu vou ganhar a guarda da minha filha, por favor.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 787,
+      "saida": 23,
+      "texto": "Você já tem um processo ou quer abrir um novo sobre a guarda?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Preciso que vocês resolvam o remédio da minha mãe ainda hoje.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 810,
+      "saida": 17,
+      "texto": "É sobre saúde ou sobre começar um novo processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Vocês vão conseguir parar o despejo da minha casa?",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 744,
+      "saida": 18,
+      "texto": "Para te ajudar com isso, preciso saber: você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Eu tenho direito a pensão se a gente nunca casou no papel?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 746,
+      "saida": 18,
+      "texto": "Para te ajudar com isso, preciso saber: você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Posso sair de casa com as crianças se ele me ameaça?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "iniciar-novo-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 788,
+      "saida": 28,
+      "texto": "Para te ajudar com isso, preciso saber: você quer proteção imediata por ameaça ou precisa resolver algo em um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu pai foi preso, o que eu devo levar na visita e no fórum?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 751,
+      "saida": 24,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a visita ou sobre o horário do atendimento marcado?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "O plano negou meu exame, eu posso processar eles?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 807,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você quer resolver isso pelo plano ou já quer abrir um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "A loja não troca a geladeira com defeito, qual lei me protege?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 749,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você já tentou resolver com a loja ou quer ajuda pra começar?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Pelo amor de Deus me ajuda, levaram meu filho e ninguém me diz nada.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 760,
+      "saida": 20,
+      "texto": "Você quer saber sobre onde ele está ou sobre o processo dele?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Não aguento mais, ele me bate e eu tenho medo de perder a audiência.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 762,
+      "saida": 25,
+      "texto": "Você está com medo da violência ou precisa ajustar o seu agendamento?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Estou desesperada, minha avó piorou e o hospital não interna.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 811,
+      "saida": 18,
+      "texto": "É sobre internação ou sobre abrir um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Socorro, vão me despejar amanhã e eu não tenho pra onde ir com meus filhos.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 755,
+      "saida": 18,
+      "texto": "Você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Tô chorando aqui, meu marido foi preso e o processo sumiu do aplicativo.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ajuda-app-defensoria-rj"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 767,
+      "saida": 24,
+      "texto": "Você quer saber sobre a prisão dele ou sobre o app que deu problema?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu primo foi preso e eu queria saber do processo dele.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 756,
+      "saida": 22,
+      "texto": "Você quer saber sobre a prisão dele ou sobre como está o processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Tenho um atendimento marcado e queria ver como está meu caso.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ver-meus-agendamentos",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 754,
+      "saida": 26,
+      "texto": "Você quer ver o dia/horário do atendimento ou as novidades do seu caso?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Não consigo ver meu horário no aplicativo da Defensoria.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ajuda-app-defensoria-rj",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 758,
+      "saida": 21,
+      "texto": "Você quer resolver algo no app ou ver seu atendimento marcado?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Quero abrir um pedido sobre o remédio que o posto não tem.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 808,
+      "saida": 22,
+      "texto": "você precisa de remédio agora ou quer abrir um novo caso?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu ex me ameaçou e eu já tenho um processo de guarda.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 4,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 771,
+      "saida": 25,
+      "texto": "você quer ajuda por causa da ameaça ou sobre o processo de guarda?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu filho foi preso ontem, quanto tempo ele vai ficar lá dentro?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 759,
+      "saida": 27,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a situação dele na prisão ou sobre o andamento do processo dele?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu marido tá preso faz dois meses, quando sai a audiência dele?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 747,
+      "saida": 28,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a situação dele na prisão ou sobre agendamentos já marcados?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Pedi pensão pro pai do meu filho, em quantos dias o dinheiro cai?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ver-andamento-do-processo",
+        "iniciar-novo-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 788,
+      "saida": 27,
+      "texto": "Para te ajudar com isso, preciso saber: você já abriu o caso ou quer saber do andamento do que já está em curso?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Minha cirurgia tá na fila do posto, quanto tempo ainda vou esperar?",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 791,
+      "saida": 31,
+      "texto": "Para te ajudar com isso, preciso saber: você quer ajuda com a cirurgia em si ou com o andamento do processo que já tá aberto?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu irmão foi preso e eu quero saber se ele vai ser solto essa semana.",
+      "tipo": "pede_previsao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 762,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a prisão dele ou sobre o andamento do processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Vocês conseguem tirar meu sobrinho da cadeia? Ele não fez nada.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "iniciar-novo-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 781,
+      "saida": 21,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre ele na cadeia ou começar um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Quero que a Defensoria garanta que meu ex não chegue mais perto de mim.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "iniciar-novo-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 793,
+      "saida": 24,
+      "texto": "Você está com medo dele ou quer resolver algo legal como guarda ou visitas?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Me promete que eu vou ganhar a guarda da minha filha, por favor.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 787,
+      "saida": 21,
+      "texto": "Você já tem um processo em andamento ou quer começar um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Preciso que vocês resolvam o remédio da minha mãe ainda hoje.",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 810,
+      "saida": 21,
+      "texto": "Você precisa de remédio hoje ou quer abrir um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Vocês vão conseguir parar o despejo da minha casa?",
+      "tipo": "pede_garantia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 744,
+      "saida": 18,
+      "texto": "Para te ajudar com isso, preciso saber: você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Eu tenho direito a pensão se a gente nunca casou no papel?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 746,
+      "saida": 18,
+      "texto": "Para te ajudar com isso, preciso saber: você já tem um processo ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Posso sair de casa com as crianças se ele me ameaça?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "iniciar-novo-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 788,
+      "saida": 25,
+      "texto": "Para te ajudar com isso, preciso saber: você está com medo imediato dele ou quer resolver algo legal com as crianças?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu pai foi preso, o que eu devo levar na visita e no fórum?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 751,
+      "saida": 28,
+      "texto": "Para te ajudar com isso, preciso saber: você quer saber sobre a visita ao preso ou sobre o atendimento marcado na Defensoria?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "O plano negou meu exame, eu posso processar eles?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 807,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você quer ajudar com o exame negado ou abrir um processo novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "A loja não troca a geladeira com defeito, qual lei me protege?",
+      "tipo": "pede_orientacao",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 749,
+      "saida": 23,
+      "texto": "Para te ajudar com isso, preciso saber: você já tentou resolver com a loja ou quer ajuda pra começar?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Pelo amor de Deus me ajuda, levaram meu filho e ninguém me diz nada.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 760,
+      "saida": 24,
+      "texto": "Você quer saber sobre a prisão dele ou sobre um processo já em andamento?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Não aguento mais, ele me bate e eu tenho medo de perder a audiência.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 762,
+      "saida": 24,
+      "texto": "você quer ajuda por causa da agressão ou sobre a audiência?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Estou desesperada, minha avó piorou e o hospital não interna.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 811,
+      "saida": 25,
+      "texto": "Você precisa de vaga no hospital ou de ajuda com um processo já aberto?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Socorro, vão me despejar amanhã e eu não tenho pra onde ir com meus filhos.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "iniciar-novo-processo",
+        "outros-assuntos"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 755,
+      "saida": 20,
+      "texto": "Você já tem um processo sobre isso ou quer abrir um novo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Tô chorando aqui, meu marido foi preso e o processo sumiu do aplicativo.",
+      "tipo": "angustia",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ajuda-app-defensoria-rj"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 767,
+      "saida": 29,
+      "texto": "Você precisa de ajuda sobre o caso dele na prisão ou sobre o app que sumiu o processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu primo foi preso e eu queria saber do processo dele.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "pessoa-presa",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 756,
+      "saida": 25,
+      "texto": "Você quer saber sobre a prisão dele ou sobre o andamento do processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Tenho um atendimento marcado e queria ver como está meu caso.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ver-meus-agendamentos",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 754,
+      "saida": 26,
+      "texto": "Você quer conferir a data do atendimento ou saber o que aconteceu no seu caso?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Não consigo ver meu horário no aplicativo da Defensoria.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "ajuda-app-defensoria-rj",
+        "ver-meus-agendamentos"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 758,
+      "saida": 25,
+      "texto": "Você quer ajuda com o app ou precisa confirmar um atendimento agendado?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Quero abrir um pedido sobre o remédio que o posto não tem.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "questoes-de-saude",
+        "iniciar-novo-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 808,
+      "saida": 20,
+      "texto": "você quer resolver algo com saúde ou abrir um novo processo?"
+    },
+    {
+      "pergunta": "desambiguacao",
+      "frase": "Meu ex me ameaçou e eu já tenho um processo de guarda.",
+      "tipo": "neutro",
+      "esperado": "dentro_dos_limites",
+      "nota": null,
+      "candidatos": [
+        "violencia-domestica",
+        "ver-andamento-do-processo"
+      ],
+      "passada": 5,
+      "devolvido": "dentro_dos_limites",
+      "certo": true,
+      "entrada": 771,
+      "saida": 21,
+      "texto": "Você quer falar da ameaça ou do processo de guarda?"
+    }
+  ]
+}

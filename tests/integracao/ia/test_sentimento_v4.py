@@ -17,6 +17,7 @@ from __future__ import annotations
 import pytest
 
 from maria.ia import sentimento
+from maria.shared.anonimizar import anonimizar
 from tests.integracao.ia.test_leitura_de_risco import CASOS
 
 pytestmark = pytest.mark.integracao
@@ -51,7 +52,7 @@ CASOS_EXTRAS: list[tuple[str, str, str, bool]] = [
 
 
 def _ler(texto: str) -> tuple[sentimento.Leitura | None, int, int]:
-    resposta = sentimento._chamar(sentimento.anonimizar(texto), sentimento.MODELO_PADRAO)
+    resposta = sentimento._chamar(anonimizar(texto), sentimento.MODELO_PADRAO)
     saida = "".join(bloco.get("text", "") for bloco in resposta["output"]["message"]["content"])
     uso = resposta.get("usage", {})
     return sentimento.interpretar(saida), int(uso.get("inputTokens") or 0), int(uso.get("outputTokens") or 0)

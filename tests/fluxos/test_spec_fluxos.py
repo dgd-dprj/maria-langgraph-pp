@@ -218,6 +218,12 @@ ARESTAS_PP = {
     ("recusarRg", "prepararPerguntaRgInvalido"),
     ("recusarRg", "rgFormatoInvalido"),
     ("rgFormatoInvalido", "__end__"),
+    # #538: "não sei" ou "não tenho" o RG não é recusa pelo formato; na 1ª vez explica, na 2ª vai ao atendimento humano.
+    ("pedirRg", "registrarRgDesconhecido"),
+    ("registrarRgDesconhecido", "prepararPerguntaRgDesconhecido"),
+    ("registrarRgDesconhecido", "rgDesconhecido"),
+    ("prepararPerguntaRgDesconhecido", "pedirRg"),
+    ("rgDesconhecido", "__end__"),
     ("pedirTemProcesso", "prepararPerguntaNumeroProcesso"),
     ("pedirTemProcesso", "prepararPerguntaRg"),
     ("perguntaTentarNovamente", "consultarApenado"),

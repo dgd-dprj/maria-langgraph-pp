@@ -49,6 +49,28 @@ Migração **única**, já rodada — populou `fluxos_planejados` com os 74 regi
   - **A gravação é uma transação só:** entram os 74 registros, ou nenhum. Um registro que só existe no banco não é tocado e aparece num aviso.
   - **Roda só à mão.** Nenhum deploy, subida de container ou passo de pipeline chama o seed. Por isso, a recusa com código 1 não trava nada sozinha: aparece para quem rodou.
 
+## `avaliacao/relatorio_mensal.py` (issue #750)
+
+Relatório mensal de onde as pessoas travam, **só com contagens** (sem o texto da pessoa e sem `chatId`), a partir do CloudWatch Logs de São Paulo. A Nicole roda uma vez por mês e transforma o padrão em frases inventadas no banco de `tests/frases/`. Precisa de credencial AWS que leia o CloudWatch (só leitura).
+
+```bash
+uv run python scripts/avaliacao/relatorio_mensal.py                     # o mês passado, produção
+uv run python scripts/avaliacao/relatorio_mensal.py --ambiente release --inicio 2026-12-19T00:00 --fim 2026-12-21T10:00
+```
+
+Detalhe em [`docs/banco-de-frases.md`](../docs/banco-de-frases.md).
+
+## `avaliacao/perguntas_com_ia.py` (issue #750)
+
+Avaliação das perguntas que a IA lê ou escreve (hoje, o parentesco e a pergunta da desambiguação, #760) contra as frases inventadas de `tests/frases/ia/`, com a mesma chamada da Maria. Obrigatória em toda mudança de prompt ou de modelo dessas perguntas. Sem `--executar`, só mostra o custo estimado; com ele, chama o Bedrock e para no teto (`--teto`, padrão US$ 0,30). Detalhe em [`docs/banco-de-frases.md`](../docs/banco-de-frases.md).
+
+```bash
+uv run python scripts/avaliacao/perguntas_com_ia.py              # só a estimativa
+uv run python scripts/avaliacao/perguntas_com_ia.py --executar   # com credencial que chame o Bedrock
+```
+
+Na mesma pasta, `tom_desambiguacao.py` compara o tom da pergunta de desambiguação entre os modelos (#508; chama o Bedrock, custo e instruções no próprio arquivo).
+
 ## `logs-prod.sh`
 
 Tail de log do CloudWatch em produção via polling manual (3s), formatado com `pino-pretty`.
