@@ -220,8 +220,9 @@ def test_estimativa_acima_do_teto_nao_chama(capsysbinary: pytest.CaptureFixture[
 
 
 def test_com_app_env_test_recusa_a_chamada_de_verdade(capsysbinary: pytest.CaptureFixture[bytes]) -> None:
-    """O conftest fixa APP_ENV=test: a Maria devolveria a resposta simulada, e a avaliação mediria o mock."""
-    assert main(["--executar"]) == 2
+    """O conftest fixa APP_ENV=test: a Maria devolveria a resposta simulada, e a avaliação mediria o mock. Com 1
+    passada, para a estimativa ficar abaixo do teto mesmo com o prompt crescendo (a #414 o fez passar com 3)."""
+    assert main(["--executar", "--passadas", "1"]) == 2
     assert "APP_ENV=test" in _saida(capsysbinary)
 
 

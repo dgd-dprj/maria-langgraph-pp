@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import os
 
+from maria.ia.tom import LIMITE_DE_PALAVRAS_DA_IA
+
 SUFIXO_NECESSIDADES = """
 Conferência final antes de responder (vale para qualquer assunto):
 - Cada necessidade precisa de um PEDIDO da pessoa. Fato citado sem pedido (alguém doente, desempregado, preso, morando longe) é só contexto e não vira necessidade, a menos que a pessoa peça algo sobre esse fato. Mensagem que é só o nome do assunto, sem mais nada ("preso", "cadeia", "pensão"), já é o pedido sobre ele.
@@ -39,16 +41,19 @@ Na pergunta, cite as opções em dúvida pelo que as separa, de forma neutra e n
 SUFIXO_TOM_DESAMBIGUAR = """
 Tom: acolhedor, simples e gentil, como quem atende bem no balcão da Defensoria. Frases curtas, palavras do dia a dia, trate a pessoa por "você", sem termo jurídico. Pode usar um emoji discreto, menos quando uma das opções for violência doméstica ou pessoa presa: nesses casos, nenhum emoji."""  # noqa: E501
 
-# #414 (pedido da Nicole, 2026-12-22): os dois achados de clareza da medição da #760 (125 perguntas, 25 relatos
-# inventados, Qwen3 VL 235B). (1) Quem perguntou algo ("tenho direito a pensão?", "quanto tempo ele fica lá?") recebia
-# só a pergunta do assunto, como se não tivesse sido lido: 47 de 50. A abertura mostra que a pergunta foi lida, sem
-# responder: responder seria orientação ou previsão, fora dos limites da IA (docs/ia.md). (2) Uma pergunta contradizia o
-# relato ("antes de ele ser preso", para quem já está na cadeia). E 13 de 125 passavam de 25 palavras, quase todas
-# listando exemplos das duas opções.
-SUFIXO_CLAREZA_DESAMBIGUAR = """
-Se a pessoa fez uma pergunta no relato (quando, quanto tempo, se tem direito, o que fazer), comece com poucas palavras que mostrem que você leu, sem responder, sem prometer resultado e sem dar prazo. Por exemplo: "Para te ajudar com isso, preciso entender uma coisa:". Se ela não perguntou nada, não use essa abertura.
+# #414 (pedido da Nicole, 2026-12-22): os achados de clareza da medição da #760 (125 perguntas, 25 relatos inventados,
+# Qwen3 VL 235B). (1) Quem perguntou algo ("tenho direito a pensão?", "quanto tempo ele fica lá?") recebia só a
+# pergunta do assunto, como se não tivesse sido lido: 47 de 50. Pedida no prompt, a abertura que mostra a leitura
+# saiu em 20 de 50 numa medição e em 6 de 50 na seguinte; por isso quem a põe é a Maria (desambiguar.py), e a IA só
+# não pode responder: responder seria orientação ou previsão, fora dos limites da IA (docs/ia.md). (2) Uma pergunta
+# contradizia o relato ("antes de ele ser preso", para quem já está na cadeia). (3) 13 de 125 passavam de 25 palavras,
+# quase todas listando exemplos das duas opções. (4) Com o limite curto, 2 de 125 copiaram o exemplo "plano de saúde
+# ou SUS" e puseram as duas opções dentro de saúde. O limite da IA desconta a abertura (tom.py).
+SUFIXO_CLAREZA_DESAMBIGUAR = f"""
+Não responda o que a pessoa perguntou, não prometa resultado e não dê prazo: pergunte só o que falta para separar as opções. Comece direto pela pergunta, sem frase de abertura.
 Não contradiga o que a pessoa contou: as duas opções têm de caber no relato (se ela disse que alguém já está preso, não pergunte sobre antes da prisão).
-No máximo 25 palavras ao todo: cite as opções pelo que as separa, sem listar exemplos de cada uma."""  # noqa: E501
+Cada opção da pergunta é um dos dois assuntos em dúvida, nunca duas partes do mesmo assunto. Os exemplos acima mostram só a forma da pergunta: não copie o assunto deles.
+No máximo {LIMITE_DE_PALAVRAS_DA_IA} palavras: cite as opções pelo que as separa, sem listar exemplos de cada uma."""  # noqa: E501
 
 # #212 (decisão da Nicole, 2026-11-12): o parentesco só da lista, sem inventar. Medido na comparação da #472, com 53
 # respostas no formato das da produção (1 a 4 palavras): o VL 235B foi de 48 para 60 de 61 (8 delas fora dos exemplos

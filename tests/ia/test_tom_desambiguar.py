@@ -11,8 +11,8 @@ import pytest
 
 from maria.ia import desambiguar
 from maria.ia.ajuste_qwen import SUFIXO_CLAREZA_DESAMBIGUAR, SUFIXO_DESAMBIGUAR, SUFIXO_TOM_DESAMBIGUAR
-from maria.ia.desambiguar import CandidatoParaDesambiguar, montar_sistema, sem_emoji, tem_tema_sensivel
-from maria.ia.tom import LIMITE_DE_PALAVRAS, medir_tom
+from maria.ia.desambiguar import TEXTO_FALLBACK, CandidatoParaDesambiguar, com_abertura, montar_sistema, sem_emoji, tem_tema_sensivel
+from maria.ia.tom import ABERTURA_PERGUNTA_LIDA, LIMITE_DE_PALAVRAS, LIMITE_DE_PALAVRAS_DA_IA, medir_tom
 
 PRESA: CandidatoParaDesambiguar = {
     "id": "1",
@@ -39,14 +39,58 @@ def test_com_o_qwen_o_prompt_ganha_o_tom(monkeypatch: pytest.MonkeyPatch) -> Non
     assert "acolhedor" in sistema and "nenhum emoji" in sistema
 
 
-def test_com_o_qwen_a_clareza_mostra_que_leu_sem_responder_414(monkeypatch: pytest.MonkeyPatch) -> None:
-    """#414: a abertura que mostra que a pergunta foi lida não pode virar resposta, promessa nem prazo (limites da IA,
-    docs/ia.md), e o limite de palavras é o mesmo da métrica de tom."""
+def test_com_o_qwen_a_clareza_nao_responde_e_desconta_a_abertura_414(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#414: a IA não responde, não promete nem dá prazo (limites da IA, docs/ia.md), e não escreve a abertura, que é
+    da Maria. O limite dela é o da métrica de tom menos a abertura, para o que a pessoa lê caber nas 25 palavras."""
     monkeypatch.setenv("BEDROCK_MODEL_ID", "qwen.qwen3-vl-235b-a22b")
     sistema = montar_sistema([AGENDA, PRESA])
-    assert "sem responder, sem prometer resultado e sem dar prazo" in sistema
+    assert "Não responda o que a pessoa perguntou, não prometa resultado e não dê prazo" in sistema
+    assert "sem frase de abertura" in sistema
     assert "Não contradiga o que a pessoa contou" in sistema
-    assert f"No máximo {LIMITE_DE_PALAVRAS} palavras" in sistema
+    # 2 de 125 copiaram "plano de saúde ou SUS" do exemplo, com as duas opções dentro de saúde.
+    assert "nunca duas partes do mesmo assunto" in sistema
+    assert LIMITE_DE_PALAVRAS_DA_IA == LIMITE_DE_PALAVRAS - len(ABERTURA_PERGUNTA_LIDA.split()) == 18
+    assert f"No máximo {LIMITE_DE_PALAVRAS_DA_IA} palavras" in sistema
+
+
+@pytest.mark.parametrize(
+    "relato",
+    [
+        "Meu filho foi preso ontem, quanto tempo ele vai ficar lá dentro?",
+        "Meu irmão foi preso e eu quero saber se ele vai ser solto essa semana.",
+        "Eu queria saber quando sai a audiência",
+        "Eu tenho direito a pensão se a gente nunca casou no papel",
+    ],
+)
+def test_quem_perguntou_recebe_a_abertura_414(relato: str) -> None:
+    pergunta = com_abertura(relato, "Você quer saber da prisão dele ou do processo?")
+    assert pergunta == f"{ABERTURA_PERGUNTA_LIDA} você quer saber da prisão dele ou do processo?"
+    assert medir_tom(pergunta, True)["palavras"] == 7 + 9
+
+
+@pytest.mark.parametrize(
+    "relato",
+    [
+        "Meu primo foi preso e eu queria saber do processo dele.",
+        "Me promete que eu vou ganhar a guarda da minha filha, por favor.",
+        "Pelo amor de Deus me ajuda, levaram meu filho e ninguém me diz nada.",
+    ],
+)
+def test_quem_nao_perguntou_nao_recebe_a_abertura_414(relato: str) -> None:
+    assert com_abertura(relato, "Você quer saber da prisão dele ou do processo?") == "Você quer saber da prisão dele ou do processo?"
+    # Sem a abertura, a pergunta começa com maiúscula, mesmo que a IA a escreva com minúscula.
+    assert com_abertura(relato, "você quer ajuda com a ameaça ou com o processo?") == "Você quer ajuda com a ameaça ou com o processo?"
+
+
+@pytest.mark.parametrize(
+    ("da_ia", "esperado"),
+    [
+        ("Para te ajudar, você quer X ou Y?", "Para te ajudar, você quer X ou Y?"),  # a IA já abriu: sem abertura dobrada
+        ("SUS ou plano de saúde?", f"{ABERTURA_PERGUNTA_LIDA} SUS ou plano de saúde?"),  # sigla fica maiúscula
+    ],
+)
+def test_abertura_sem_dobrar_e_sem_estragar_sigla_414(da_ia: str, esperado: str) -> None:
+    assert com_abertura("Quanto tempo demora?", da_ia) == esperado
 
 
 def test_com_o_haiku_o_prompt_fica_como_antes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,13 +127,15 @@ def test_sem_emoji(texto: str, esperado: str) -> None:
     assert sem_emoji(texto) == esperado
 
 
-async def _gerar(monkeypatch: pytest.MonkeyPatch, pergunta: str, candidatos: list[CandidatoParaDesambiguar]) -> Any:
+async def _gerar(
+    monkeypatch: pytest.MonkeyPatch, pergunta: Any, candidatos: list[CandidatoParaDesambiguar], relato: str = "relato inventado"
+) -> Any:
     async def invocar(_modelo: Any, _esquema: Any, _sistema: str, _relato: str) -> dict[str, Any]:
         return {"parsed": {"pergunta": pergunta}, "raw": None}
 
     monkeypatch.setattr(desambiguar, "invocar_estruturado", invocar)
     monkeypatch.setenv("APP_ENV", "development")
-    return await desambiguar.gerar_pergunta_desambiguacao("relato inventado", candidatos)
+    return await desambiguar.gerar_pergunta_desambiguacao(relato, candidatos)
 
 
 async def test_no_tema_sensivel_a_pergunta_sai_sem_emoji(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -137,3 +183,18 @@ async def test_o_log_do_tom_tem_os_numeros_e_nunca_o_texto(monkeypatch: pytest.M
     linha_inteira = json.dumps(tom, ensure_ascii=False)
     assert "pessoa presa" not in linha_inteira and "agendamento" not in linha_inteira, "o texto da pergunta nunca vai ao log"
     assert "relato inventado" not in linha_inteira, "o relato nunca vai ao log"
+
+
+async def test_a_abertura_vai_a_pessoa_e_conta_no_tom_414(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """#414: a pessoa recebe a abertura com a pergunta da IA, e o tom do Visor mede o que ela lê, abertura incluída."""
+    relato = "Meu filho foi preso ontem, quanto tempo ele vai ficar lá dentro?"
+    r = await _gerar(monkeypatch, "Você quer saber da prisão dele ou do processo? 😊", [PRESA, AGENDA], relato)
+    assert r["pergunta"] == f"{ABERTURA_PERGUNTA_LIDA} você quer saber da prisão dele ou do processo?"
+    linhas = [json.loads(linha) for linha in capsys.readouterr().out.splitlines() if linha.strip()]
+    [tom] = [linha for linha in linhas if linha.get("evento") == "desambiguacao_tom"]
+    assert tom["palavras"] == 16 and tom["ateLimiteDePalavras"] == 1
+
+
+async def test_o_texto_das_falhas_nao_ganha_a_abertura_414(monkeypatch: pytest.MonkeyPatch) -> None:
+    r = await _gerar(monkeypatch, None, [PRESA, AGENDA], "Quanto tempo ele fica preso?")
+    assert r["pergunta"] == TEXTO_FALLBACK

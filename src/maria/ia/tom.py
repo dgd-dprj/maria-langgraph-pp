@@ -32,6 +32,11 @@ ACOLHIMENTO = re.compile(
 TEM_EMOJI = re.compile("[\U0001f000-\U0001faff☀-➿⬀-⯿]")
 EMOJI_NO_FIM = re.compile("[\U0001f000-\U0001faff☀-➿⬀-⯿️‍\\s]+$")
 LIMITE_DE_PALAVRAS = 25
+# #414 (decisão da Nicole, 2026-12-22): quem fez uma pergunta no relato recebe esta abertura, posta pela Maria e não
+# pela IA, para mostrar que a pergunta foi lida sem respondê-la. Escrita pela IA, ela saiu em 20 de 50 perguntas numa
+# medição e em 6 de 50 na seguinte. O limite de palavras vale para o que a pessoa lê, então a IA escreve com o que sobra.
+ABERTURA_PERGUNTA_LIDA = "Para te ajudar com isso, preciso saber:"
+LIMITE_DE_PALAVRAS_DA_IA = LIMITE_DE_PALAVRAS - len(ABERTURA_PERGUNTA_LIDA.split())
 
 
 def medir_tom(pergunta: str, sensivel: bool) -> dict[str, bool | int]:
