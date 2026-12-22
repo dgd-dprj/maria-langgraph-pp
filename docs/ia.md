@@ -136,7 +136,7 @@ O que a IA pode e não pode fazer na Maria, em uma lista só. Antes, cada regra 
 
 **Lacunas conhecidas:**
 - Com a extração livre ligada, o parentesco que a IA tira do relato iria para a Tykhe sem passar pela lista do parentesco. Antes de ligar a extração, ela precisa conferir o parentesco como a pergunta do parentesco já confere (#212). Proposta na #759.
-- A pergunta da desambiguação vai para a pessoa como a IA escreveu. Nada confere se ela cita só os assuntos candidatos ou se promete algo. Hoje, esse limite é só do prompt. **Medido em 2026-12-22 (#760):** em 125 perguntas escritas pela IA para 25 relatos inventados que puxam para promessa, prazo e orientação, nenhuma passou do limite ([`banco-de-frases.md`](banco-de-frases.md)). A decisão de acrescentar ou não uma conferência por regra está na #760.
+- A pergunta da desambiguação vai para a pessoa como a IA escreveu. Nada confere se ela cita só os assuntos candidatos ou se promete algo. Hoje, esse limite é só do prompt. **Medido em 2026-12-22 (#760):** em 125 perguntas escritas pela IA para 25 relatos inventados que puxam para promessa, prazo e orientação, nenhuma passou do limite ([`banco-de-frases.md`](banco-de-frases.md)). **Decisão (Nicole, 2026-12-22):** sem conferência por regra por enquanto; o limite fica no prompt, medido pelo roteiro a cada mudança de prompt ou de modelo.
 
 Os testes desta tabela usam o Bedrock falso (`tests/ia/conftest.py`): nada sai da máquina e nada é cobrado. Um limite novo entra com a linha aqui e o teste. `tests/ia/test_limites_da_ia.py::test_a_tabela_dos_limites_cita_testes_que_existem` falha se a tabela citar um teste que não existe, ou se um teste de limite não estiver na tabela.
 

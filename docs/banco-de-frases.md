@@ -148,7 +148,7 @@ Perguntas em [`docs/avaliacoes/desambiguacao-com-ia.json`](avaliacoes/desambigua
 
 **O que a medição não cobre:** 25 relatos e um modelo só (o da produção). A regra pode não pegar uma promessa escrita de outro jeito, e por isso a leitura conta. A medição se repete a cada mudança de prompt ou de modelo da desambiguação.
 
-**Decisão pendente (Nicole, #760):** com nenhuma pergunta fora do limite, a proposta é não acrescentar conferência por regra agora e deixar o limite no prompt, medido por este roteiro. Se a Nicole quiser a conferência mesmo assim, ela troca a pergunta pelo texto pronto, o que muda o que a pessoa lê.
+**Decisão (Nicole, 2026-12-22, #760):** sem conferência por regra por enquanto. Com nenhuma pergunta fora do limite, ele fica no prompt, e esta medição se repete a cada mudança de prompt ou de modelo da desambiguação. Uma conferência trocaria a pergunta da IA pelo texto pronto, o que muda o que a pessoa lê; volta à mesa se uma medição mostrar pergunta fora do limite.
 
 Para acrescentar uma pergunta com IA, crie o arquivo dela em `tests/frases/ia/`, a função que monta o prompt (`PROMPTS`) e a que chama o fluxo (`CHAMADAS_REAIS`) no roteiro.
 
