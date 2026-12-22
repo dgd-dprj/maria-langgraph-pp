@@ -71,7 +71,7 @@ Usa `classificar_multiplo_entre_opcoes` pra montar o prompt específico de "esco
 
 ### `desambiguar.py`
 
-Gera o **texto** de 1 pergunta que ajuda a distinguir entre candidatos ambíguos — as opções em si (nome de cada fluxo) são montadas deterministicamente pelo chamador, nunca pela IA (evita inventar opção que não existe no catálogo). Fallback: `"Pra te ajudar melhor, qual dessas opções descreve o que você precisa?"`.
+Gera o **texto** de 1 pergunta que ajuda a distinguir entre candidatos ambíguos. Os candidatos vêm do catálogo, escolhidos pelo chamador, nunca pela IA. Desde 2026-09-11, a pergunta vai à pessoa como texto, sem menu de opções, porque os nomes internos dos fluxos soavam técnicos (`pedir_desambiguacao` em `src/maria/orquestrador/graph.py`). Por isso, o texto que a IA escreve é o que a pessoa lê (ver [Limites da IA](#limites-da-ia-750)). Fallback: `"Pra te ajudar melhor, qual dessas opções descreve o que você precisa?"`.
 
 ### `extrair.py`
 
@@ -106,6 +106,39 @@ Não há fine-tuning nem treino com conversas reais: isso exigiria base legal e 
 Nas perguntas que a IA lê (hoje, o parentesco que a regra não lê), toda mudança de prompt ou de modelo passa pelo roteiro `scripts/avaliacao/perguntas_com_ia.py`, com frases inventadas de `tests/frases/ia/` e o custo estimado antes de rodar.
 
 Detalhe em [`banco-de-frases.md`](banco-de-frases.md).
+
+## Limites da IA (#750)
+
+O que a IA pode e não pode fazer na Maria, em uma lista só. Antes, cada regra estava num lugar: a #212, a seção acima e [`src/maria/ia/CLAUDE.md`](../src/maria/ia/CLAUDE.md).
+
+| A IA **pode** | A IA **não pode** |
+|---|---|
+| Escolher numa **lista fechada**: fluxo, necessidade, parentesco, emoção | Devolver valor fora da lista: o valor vira o padrão seguro, como o "Outro" do parentesco (#212), ou o atendimento humano |
+| Escrever a pergunta da desambiguação e reescrever a pergunta **sem mudar o sentido** (a reescrita está desligada) | Inventar dado que a pessoa não disse (RG, número do processo, nome, parentesco) |
+| Separar os assuntos do relato, extrair campos que a pessoa escreveu e ler a emoção para escolher entre frases aprovadas pela equipe | Decidir desfecho: quem é atendido, regime, direito, prazo. Isso é regra no código ou é do atendimento humano |
+| Responder dúvida **só** com o conteúdo aprovado do RAG (#418) | Dar orientação jurídica fora do conteúdo aprovado, prometer resultado ou prazo |
+| Falhar: o fluxo segue com o valor seguro | Ser a única barreira de dado sensível: CPF e RG são conferidos por regra antes do Verde (#497) |
+| | Ter o que a pessoa escreveu guardado para treino, avaliação ou log |
+
+**Treinar ou ajustar um modelo (fine-tuning) com conversa real fica proibido** até haver decisão registrada, base legal e anonimização aprovada pelo encarregado de dados (LGPD).
+
+### Como cada limite é conferido
+
+| Limite | Como o código garante | Teste |
+|---|---|---|
+| Só a lista fechada | O que vem de fora da lista vira o valor seguro: "nenhum" na escolha, o id inventado sai da escolha múltipla, "Outro" no parentesco, o texto genérico na desambiguação. A leitura de emoção fora das nove é descartada | `tests/ia/test_limites_da_ia.py::test_limite_valor_fora_da_lista_vira_o_valor_seguro`, `tests/ia/test_limites_da_ia.py::test_limite_emocao_fora_das_nove_e_descartada` |
+| Não inventar dado | **Só pelo prompt**, medido com frases inventadas pelo roteiro `scripts/avaliacao/perguntas_com_ia.py` (fora do CI). O código só limita o que a IA vê: na desambiguação, ela recebe os candidatos do catálogo, mas a pergunta que escreve é texto livre e não é conferida (só sai o emoji nos temas sensíveis, #508). A extração livre e a reescrita não conferem o que a IA devolve, então ficam desligadas em todo ambiente. O teste falha se alguém ligar uma delas no Terraform, nos workflows, no `Dockerfile` ou no `docker-compose` | `tests/ia/test_limites_da_ia.py::test_limite_ia_sem_conferencia_fica_desligada_em_todo_ambiente` |
+| Não decidir desfecho | Mesmo quando o modelo devolve um desfecho inventado (`statusFinal`, `motivoHandoff`, regime, prazo), ele não aparece no que as funções de IA devolvem. A extração livre espalha o que vem do modelo, mas o fluxo só copia os quatro campos dela. Nenhum módulo de `src/maria/ia/` grava `statusFinal` nem `motivoHandoff`: quem decide é o grafo | `tests/ia/test_limites_da_ia.py::test_limite_ia_nao_devolve_desfecho`, `tests/ia/test_limites_da_ia.py::test_limite_modulos_de_ia_nao_gravam_desfecho`, `tests/fluxos/test_pessoa_presa.py::test_750_cpf_extraido_pela_ia_nao_vai_ao_verde` |
+| Só o conteúdo aprovado do RAG | **Ainda não se aplica:** o RAG não está em nenhum ambiente (sem serviço no Terraform, #748). O teste entra junto com ele | — |
+| A falha não quebra o fluxo | Cada função devolve o valor seguro e nunca lança: "Outro" no parentesco, lista vazia, texto original, texto genérico, nenhuma leitura de emoção | `tests/ia/test_limites_da_ia.py::test_limite_falha_da_ia_devolve_o_valor_seguro`, `tests/ia/test_limites_da_ia.py::test_limite_falha_da_leitura_de_emocao_devolve_nada` |
+| Não ser a única barreira do dado sensível | O RG que a IA tirasse do relato passa pela regra do RG digitado: um CPF não vai ao Verde. Na leitura de emoção, os números (CPF, RG, telefone, processo) saem do texto antes de ele ir ao modelo | `tests/fluxos/test_pessoa_presa.py::test_750_cpf_extraido_pela_ia_nao_vai_ao_verde`, `tests/ia/test_limites_da_ia.py::test_limite_numero_sai_do_texto_antes_da_leitura_de_emocao` |
+| Nada do que a pessoa escreveu guardado | O log de todas as funções de IA (no acerto, na saída fora da lista e na falha) não leva o texto da pessoa nem a resposta do modelo. Os bancos de frases só têm frases inventadas | `tests/ia/test_limites_da_ia.py::test_limite_texto_da_pessoa_nunca_vai_para_o_log`, `tests/frases/test_banco_de_frases.py::test_so_dado_inventado`, `tests/scripts/test_perguntas_com_ia.py::test_so_dado_inventado` |
+
+**Lacunas conhecidas:**
+- Com a extração livre ligada, o parentesco que a IA tira do relato iria para a Tykhe sem passar pela lista do parentesco. Antes de ligar a extração, ela precisa conferir o parentesco como a pergunta do parentesco já confere (#212). Proposta na #759.
+- A pergunta da desambiguação vai para a pessoa como a IA escreveu. Nada confere se ela cita só os assuntos candidatos ou se promete algo. Hoje, esse limite é só do prompt. Proposta na #760: medir primeiro com frases inventadas.
+
+Os testes desta tabela usam o Bedrock falso (`tests/ia/conftest.py`): nada sai da máquina e nada é cobrado. Um limite novo entra com a linha aqui e o teste. `tests/ia/test_limites_da_ia.py::test_a_tabela_dos_limites_cita_testes_que_existem` falha se a tabela citar um teste que não existe, ou se um teste de limite não estiver na tabela.
 
 ## Modelo por ambiente e residência dos dados
 
