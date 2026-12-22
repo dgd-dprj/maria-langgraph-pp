@@ -131,7 +131,7 @@ O que a IA pode e não pode fazer na Maria, em uma lista só. Antes, cada regra 
 | Não decidir desfecho | Mesmo quando o modelo devolve um desfecho inventado (`statusFinal`, `motivoHandoff`, regime, prazo), ele não aparece no que as funções de IA devolvem. A extração livre espalha o que vem do modelo, mas o fluxo só copia os quatro campos dela. Nenhum módulo de `src/maria/ia/` grava `statusFinal` nem `motivoHandoff`: quem decide é o grafo | `tests/ia/test_limites_da_ia.py::test_limite_ia_nao_devolve_desfecho`, `tests/ia/test_limites_da_ia.py::test_limite_modulos_de_ia_nao_gravam_desfecho`, `tests/fluxos/test_pessoa_presa.py::test_750_cpf_extraido_pela_ia_nao_vai_ao_verde` |
 | Só o conteúdo aprovado do RAG | **Ainda não se aplica:** o RAG não está em nenhum ambiente (sem serviço no Terraform, #748). O teste entra junto com ele | — |
 | A falha não quebra o fluxo | Cada função devolve o valor seguro e nunca lança: "Outro" no parentesco, lista vazia, texto original, texto genérico, nenhuma leitura de emoção | `tests/ia/test_limites_da_ia.py::test_limite_falha_da_ia_devolve_o_valor_seguro`, `tests/ia/test_limites_da_ia.py::test_limite_falha_da_leitura_de_emocao_devolve_nada` |
-| Não ser a única barreira do dado sensível | O RG que a IA tirasse do relato passa pela regra do RG digitado: um CPF não vai ao Verde. Na leitura de emoção, os números (CPF, RG, telefone, processo) saem do texto antes de ele ir ao modelo | `tests/fluxos/test_pessoa_presa.py::test_750_cpf_extraido_pela_ia_nao_vai_ao_verde`, `tests/ia/test_limites_da_ia.py::test_limite_numero_sai_do_texto_antes_da_leitura_de_emocao` |
+| Não ser a única barreira do dado sensível | O RG que a IA tirasse do relato passa pela regra do RG digitado: um CPF não vai ao Verde. Em todas as chamadas, e-mail e números longos (CPF, RG, telefone, processo) saem do texto antes de ele ir ao modelo (`maria/shared/anonimizar.py`, aplicado em `invocar_estruturado`, #765); só a extração livre, desligada, fica de fora porque precisa ler RG e processo. Nomes e endereços não são removidos | `tests/fluxos/test_pessoa_presa.py::test_750_cpf_extraido_pela_ia_nao_vai_ao_verde`, `tests/ia/test_limites_da_ia.py::test_limite_numero_sai_do_texto_antes_da_leitura_de_emocao`, `tests/ia/test_limites_da_ia.py::test_limite_numero_e_email_saem_do_relato_antes_do_modelo` |
 | Nada do que a pessoa escreveu guardado | O log de todas as funções de IA (no acerto, na saída fora da lista e na falha) não leva o texto da pessoa nem a resposta do modelo. Os bancos de frases só têm frases inventadas | `tests/ia/test_limites_da_ia.py::test_limite_texto_da_pessoa_nunca_vai_para_o_log`, `tests/frases/test_banco_de_frases.py::test_so_dado_inventado`, `tests/scripts/test_perguntas_com_ia.py::test_so_dado_inventado` |
 
 **Lacunas conhecidas:**
@@ -143,8 +143,7 @@ Os testes desta tabela usam o Bedrock falso (`tests/ia/conftest.py`): nada sai d
 
 | Ambiente | Região | `BEDROCK_MODEL_ID` | Onde a inferência roda |
 |---|---|---|---|
-| Produção e release (Virgínia) | `us-east-1` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Perfil `us.` (Estados Unidos). |
-| Release em São Paulo (homolog, #458) | `sa-east-1` | `qwen.qwen3-vl-235b-a22b` | No Brasil: modelo aberto in-region. |
+| Produção e release (São Paulo, #509) | `sa-east-1` | `qwen.qwen3-vl-235b-a22b` | No Brasil: modelo aberto in-region (`infra/terraform-sp/app-variables.tf`). A Virgínia foi desligada em 07/12/2026 (#681). |
 
 O Haiku 4.5 em `sa-east-1` só existe por perfil `global.`, que pode processar em qualquer região; por isso o homolog de São Paulo usa o Qwen. A task role só autoriza Qwen in-region (`bedrock_model_arns`, #460).
 

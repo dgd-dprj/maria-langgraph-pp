@@ -61,7 +61,7 @@ async def extrair_campos_livre(texto: str) -> CamposExtraidos:
     if os.environ.get("APP_ENV") == "test" or os.environ.get("EXTRACAO_LIVRE_IA") != "true":
         return {"viaIA": False}
     try:
-        resultado = await invocar_estruturado(modelo, ESQUEMA_EXTRACAO, SISTEMA, texto)
+        resultado = await invocar_estruturado(modelo, ESQUEMA_EXTRACAO, SISTEMA, texto, anonimizar_usuario=False)
         parsed = resultado["parsed"]
         # {...parsed, viaIA, tokens...}: as chaves seguintes sobrescrevem as do
         # modelo, inclusive com undefined (que aqui é a chave removida).

@@ -39,6 +39,7 @@ from typing import Any, NamedTuple, cast
 
 from langchain_aws.utils import create_aws_client
 
+from maria.shared.anonimizar import anonimizar
 from maria.shared.bedrock import CONFIG_BOTOCORE
 from maria.shared.conversa_db import EMOCOES_V4, Emocao, Rotulo
 from maria.shared.logger import logger
@@ -94,10 +95,6 @@ SINONIMOS: dict[str, Emocao] = {
 _RESPOSTA = re.compile(r"\b(" + "|".join((*EMOCOES_V4, *SINONIMOS)) + r")\b\W{0,3}([1-5])\W{0,3}([01])\b")
 _PENSAMENTO = re.compile(r"<think>.*?</think>", re.DOTALL)
 
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-# CPF, telefone, RG, número de processo e datas: qualquer sequência de 6 ou mais dígitos, com os separadores comuns.
-_NUMEROS = re.compile(r"\d[\d .()/-]{4,}\d")
-
 
 class Leitura(NamedTuple):
     """O que o modelo disse de uma mensagem."""
@@ -105,11 +102,6 @@ class Leitura(NamedTuple):
     emocao: Emocao
     humor: int
     risco: bool
-
-
-def anonimizar(texto: str) -> str:
-    """Tira e-mail e números longos do texto antes de ele ir ao modelo. Nomes ficam (ver o aviso do módulo)."""
-    return _NUMEROS.sub("[número]", _EMAIL.sub("[e-mail]", texto))
 
 
 def _sem_acento(texto: str) -> str:

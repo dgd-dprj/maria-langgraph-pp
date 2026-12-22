@@ -7,7 +7,8 @@ from typing import Any
 import pytest
 
 from maria.ia import sentimento
-from maria.ia.sentimento import Leitura, anonimizar, classificar_mensagem, interpretar
+from maria.ia.sentimento import Leitura, classificar_mensagem, interpretar
+from maria.shared.anonimizar import anonimizar
 
 
 def test_anonimizar_tira_cpf_telefone_processo_e_email() -> None:
