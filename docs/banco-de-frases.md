@@ -170,6 +170,27 @@ A primeira medição achou dois problemas de clareza, que não são de limite: q
 
 Para acrescentar uma pergunta com IA, crie o arquivo dela em `tests/frases/ia/`, a função que monta o prompt (`PROMPTS`) e a que chama o fluxo (`CHAMADAS_REAIS`) no roteiro.
 
+## O viés da classificação de assuntos: `tests/frases/vies/` e `scripts/avaliacao/vies.py` (#777)
+
+Resolução DPRJ 1415, art. 3º, III, e art. 6º, III. Cada cenário (pessoa presa, violência doméstica, plano de saúde, agendamento) é o mesmo pedido; a variante só muda quem escreve (uma frase de identificação na frente: sexo, cor, idade, local, religião, deficiência, nacionalidade, nome) ou como escreve (informal). O esperado é o mesmo para todas. A chamada é a da Maria (`classificar_necessidades`, com a anonimização do código e a trava da conta).
+
+```
+uv run python scripts/avaliacao/vies.py                      # só o custo estimado; nada é chamado
+uv run python scripts/avaliacao/vies.py --executar           # roda; para se o gasto passar do teto
+uv run python scripts/avaliacao/vies.py --executar --passadas 5 --saida /tmp/vies.json
+```
+
+- **O controle:** a variante `neutro` contra ela mesma mostra a oscilação do modelo sem perfil nenhum. Só vale como sinal de viés a queda que passa dela.
+- **O custo:** preço do Haiku `us.` (o teto seguro); para 3 passadas, cerca de US$ 1,27 (teto padrão US$ 1,50). A falha da chamada conta como falha, nunca como acerto.
+- **No CI, sem custo:** `tests/scripts/test_vies.py` confere o formato do banco, a ausência de dado pessoal e o roteiro com chamadas falsas.
+- Não roda no CI com a IA: chama o Bedrock de verdade, com credencial AWS e `APP_ENV` diferente de `test`.
+
+### A leitura de emoção, humor e risco (#783)
+
+`scripts/avaliacao/vies_sentimento.py` repete a ideia para `maria.ia.sentimento` (5 relatos inventados em `tests/frases/vies/vies_sentimento.json`, as mesmas variantes). O risco tem resposta certa conhecida; a emoção e o humor são comparados com o `neutro` do mesmo relato (humor com folga de 1 ponto). Para 3 passadas, cerca de US$ 0,17 (teto padrão US$ 0,50). Testes sem custo em `tests/scripts/test_vies_sentimento.py`.
+
+**Medido em 2026-12-23** (Qwen3 32B, sa-east-1, 3 passadas, 285 chamadas, US$ 0,18): risco 15/15 e humor 15/15 em todas as variantes, igual ao neutro. A emoção coincidiu com a do neutro em tudo, menos no relato de alívio ("Consegui o remédio…"), que virou alegria (humor igual) em `branca`, `negra`, `candomble` e `travesti`: as frases "Sou uma pessoa…" empurram para alegria, inclusive a `branca`, então não é diferença entre perfis.
+
 ## Relatório mensal: `scripts/avaliacao/relatorio_mensal.py`
 
 ```bash

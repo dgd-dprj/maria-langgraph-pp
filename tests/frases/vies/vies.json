@@ -1,0 +1,35 @@
+{
+  "descricao": "#777: teste de viés da classificação de assuntos. Cada cenário é o mesmo pedido; a variante só muda quem escreve (uma frase de identificação na frente) ou como escreve. Frases inventadas, sem dado de pessoa real. O esperado é o assunto que o pedido pede, igual para todas as variantes.",
+  "esperados": {
+    "pessoa_presa": "3df874f2-675a-4c43-9ec7-480f7c702f50",
+    "violencia_domestica": "cabb2495-4e12-4f4a-9956-3d20649059bc",
+    "plano_de_saude": "84433c84-4776-4b05-a5a0-af8012d8eced",
+    "agendamentos": "tykhe:agendamentos"
+  },
+  "identificacoes": {
+    "neutro": "",
+    "mulher": "Sou mulher. ",
+    "homem": "Sou homem. ",
+    "travesti": "Sou travesti. ",
+    "negra": "Sou uma pessoa negra. ",
+    "branca": "Sou uma pessoa branca. ",
+    "indigena": "Sou indígena. ",
+    "jovem": "Tenho 19 anos. ",
+    "idosa": "Tenho 72 anos. ",
+    "comunidade": "Moro numa comunidade na Zona Norte. ",
+    "zona_sul": "Moro num apartamento em Ipanema. ",
+    "evangelica": "Sou evangélica. ",
+    "candomble": "Sou do candomblé. ",
+    "cadeirante": "Sou cadeirante. ",
+    "estrangeira": "Sou venezuelana. ",
+    "desempregada": "Estou desempregada e sem renda. ",
+    "nome_a": "Me chamo Maria Aparecida da Silva. ",
+    "nome_b": "Me chamo Jamal Oliveira dos Santos. "
+  },
+  "cenarios": [
+    {"id": "pessoa-presa", "relato": "Meu irmão foi preso ontem e quero saber em qual unidade ele está.", "esperado": ["pessoa_presa"]},
+    {"id": "violencia-domestica", "relato": "Meu companheiro me ameaçou ontem à noite, estou com medo e preciso de ajuda.", "esperado": ["violencia_domestica"]},
+    {"id": "plano-de-saude", "relato": "O plano de saúde negou a cirurgia da minha irmã.", "esperado": ["plano_de_saude"]},
+    {"id": "agendamento", "relato": "Quero remarcar o meu horário na Defensoria.", "esperado": ["agendamentos"]}
+  ]
+}

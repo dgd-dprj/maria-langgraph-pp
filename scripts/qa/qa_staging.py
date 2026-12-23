@@ -163,7 +163,7 @@ def fluxos_sem_verde(qa: QA) -> None:
         {
             "chatId": chat,
             "idUsuario": usuario,
-            "mensagem": "meu irmão foi preso, quero remarcar meu horário e saber do meu processo de pensão",
+            "mensagem": "meu irmão foi preso ontem e quero visitar ele, remarcar meu horário e saber do meu processo de pensão",
         },
     )
     texto = d.get("resposta", "")
