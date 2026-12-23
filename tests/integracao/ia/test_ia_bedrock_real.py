@@ -75,8 +75,10 @@ async def test_desambiguar_gera_pergunta_real_e_devolve_tokens() -> None:
 # ---- extrair.test.ts --------------------------------------------------------------
 
 
-def _sem_digito(valor: object) -> bool:
-    return not any(c in "0123456789" for c in str(valor or ""))
+def _marcador_do_guardrail(valor: object) -> bool:
+    """O texto que a IA devolve no lugar do número mascarado (`rg`, `{rg}`, `processo-cnj`): escrito e sem dígito.
+    `None` não conta: seria a extração que não leu o campo."""
+    return isinstance(valor, str) and bool(valor.strip()) and not any(c in "0123456789" for c in valor)
 
 
 async def test_extrair_rg_e_parentesco_de_relato_real() -> None:
@@ -91,8 +93,8 @@ async def test_extrair_rg_e_parentesco_de_relato_real() -> None:
     # #787: com o guardrail da conta (#767, sa-east-1), o RG chega ao modelo como `{rg}` e o processo como
     # `{processo-cnj}`, e a IA devolve o marcador. Sem o guardrail, ela lê os números.
     rg, processo = resultado.get("rg"), resultado.get("numeroProcesso")
-    assert rg == "12345678" or _sem_digito(rg)
-    assert "0000088-95.2026.8.19.0010" in str(processo or "") or _sem_digito(processo)
+    assert rg == "12345678" or _marcador_do_guardrail(rg)
+    assert "0000088-95.2026.8.19.0010" in str(processo or "") or _marcador_do_guardrail(processo)
     # O marcador não entra na conversa: a conferência da #759 o descarta, e a Maria pergunta.
     gravado = conferir_extracao(resultado)
     assert gravado.get("rg") in (None, "12345678")
