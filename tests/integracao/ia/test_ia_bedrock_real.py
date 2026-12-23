@@ -8,7 +8,7 @@ mão com `uv run pytest -m integracao tests/integracao/ia`.
 
 import pytest
 
-from maria.fluxos.pessoa_presa.graph import PARENTESCOS_PERMITIDOS, SISTEMA_PARENTESCO
+from maria.fluxos.pessoa_presa.graph import PARENTESCOS_PERMITIDOS, SISTEMA_PARENTESCO, conferir_extracao
 from maria.ia.ajuste_qwen import SUFIXO_PARENTESCO, com_ajuste_qwen, modelo_e_qwen
 from maria.ia.classificar import classificar_entre_opcoes, classificar_multiplo_entre_opcoes
 from maria.ia.desambiguar import gerar_pergunta_desambiguacao
@@ -75,6 +75,10 @@ async def test_desambiguar_gera_pergunta_real_e_devolve_tokens() -> None:
 # ---- extrair.test.ts --------------------------------------------------------------
 
 
+def _sem_digito(valor: object) -> bool:
+    return not any(c in "0123456789" for c in str(valor or ""))
+
+
 async def test_extrair_rg_e_parentesco_de_relato_real() -> None:
     resultado = await extrair_campos_livre(
         "Meu marido José da Silva tá preso, o RG dele é 12345678, temos processo aberto sim, é o numero"
@@ -82,10 +86,17 @@ async def test_extrair_rg_e_parentesco_de_relato_real() -> None:
     )
     assert resultado["viaIA"] is True
     assert resultado.get("temProcesso") is True
-    assert resultado.get("rg") == "12345678"
     assert "esposa" in str(resultado.get("parentesco") or "").lower()
-    assert "0000088-95.2026.8.19.0010" in str(resultado.get("numeroProcesso") or "")
     _tokens_positivos(dict(resultado))
+    # #787: com o guardrail da conta (#767, sa-east-1), o RG chega ao modelo como `{rg}` e o processo como
+    # `{processo-cnj}`, e a IA devolve o marcador. Sem o guardrail, ela lê os números.
+    rg, processo = resultado.get("rg"), resultado.get("numeroProcesso")
+    assert rg == "12345678" or _sem_digito(rg)
+    assert "0000088-95.2026.8.19.0010" in str(processo or "") or _sem_digito(processo)
+    # O marcador não entra na conversa: a conferência da #759 o descarta, e a Maria pergunta.
+    gravado = conferir_extracao(resultado)
+    assert gravado.get("rg") in (None, "12345678")
+    assert "numeroProcesso" not in gravado or "0000088-95.2026.8.19.0010" in gravado["numeroProcesso"]
 
 
 async def test_extrair_nao_forca_campo_nao_mencionado() -> None:
@@ -121,7 +132,9 @@ async def test_parentesco_issue_17(relato: str, esperado: str) -> None:
     ("relato", "esperado"),
     [
         # #212: as leituras erradas da comparação da #472.
-        ("Irmã", "Irmã"),  # o Haiku escreveu "Irmã(o)", fora da lista
+        # o Haiku escreveu "Irmã(o)", fora da lista. #787: a palavra solta "Irmã" não chega à IA (`parentesco_pela_resposta`
+        # a lê antes), e o Qwen passou a responder "nenhum" para ela em 23/12/2026; a frase abaixo a regra não lê.
+        ("a gente é filho da mesma mãe, eu sou a mais nova", "Irmã"),
         ("minha mãe", "Filho(a)"),  # relação invertida
         ("filha", "Filho(a)"),  # palavra só: sem inverter
         ("enteada", "Outro"),  # o Qwen dizia "Filho(a)"
