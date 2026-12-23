@@ -407,7 +407,10 @@ def conferir_extracao(extraido: Mapping[str, Any]) -> Atualizacao:
     - o `temProcesso` só pula a pergunta quando é booleano. O texto "false" contaria como verdadeiro (`_js.verdadeiro`), e
       a Maria pediria o número de quem disse que não tem processo;
     - o RG e o número do processo só são gravados quando são texto com algo escrito. Um `null` no número pularia a
-      pergunta e consultaria o Verde com o número vazio. O formato deles é conferido depois, como na resposta digitada.
+      pergunta e consultaria o Verde com o número vazio. O formato deles é conferido depois, como na resposta digitada;
+    - #787: e só com algum dígito. O guardrail da conta (#767) troca o RG por `{rg}` e o processo por `{processo-cnj}`
+      antes de o texto chegar ao modelo, e a IA devolve o marcador. Gravado, ele seria recusado pelo formato, e a Maria
+      diria "não consegui ler esse RG" a quem não digitou nada, gastando uma das recusas.
     Cada campo descartado vai ao log com o motivo, nunca com o valor nem o relato."""
     atualizacao: Atualizacao = {}
     for campo in ("temProcesso", "numeroProcesso", "rg", "parentesco"):
@@ -418,6 +421,8 @@ def conferir_extracao(extraido: Mapping[str, Any]) -> Atualizacao:
             descarte = "tipo_errado"
         elif campo in ("numeroProcesso", "rg") and not (isinstance(valor, str) and valor.strip()):
             descarte = "tipo_errado"
+        elif campo in ("numeroProcesso", "rg") and not any(c in "0123456789" for c in valor):
+            descarte = "sem_digito"
         elif campo == "parentesco":
             valor, descarte = _parentesco_da_extracao(valor)
         if descarte is not None:

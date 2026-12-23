@@ -80,7 +80,7 @@ resource "aws_ecs_task_definition" "api" {
     ]
     secrets = concat([
       for k in [
-        "VERDE_API_URL", "VERDE_JWT_TOKEN", "VERDE_CLIENT_ID", "DATABASE_URL", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "API_KEY",
+        "VERDE_API_URL", "VERDE_JWT_TOKEN", "VERDE_CLIENT_ID", "DATABASE_URL", "API_KEY",
         "WHATSAPP_API_URL", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_VERIFY_TOKEN",
       ] :
       { name = k, valueFrom = "${aws_secretsmanager_secret.app.arn}:${k}::" }

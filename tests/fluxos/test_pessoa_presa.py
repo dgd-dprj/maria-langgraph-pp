@@ -546,6 +546,46 @@ async def test_759_rg_sem_texto_faz_a_maria_perguntar_sem_gastar_tentativa(
     assert (descarte["campo"], descarte["motivo"]) == ("rg", "tipo_errado")
 
 
+# #787: o guardrail da conta (#767) troca o RG por `{rg}` antes do modelo, e a IA devolve o marcador, com ou sem as chaves.
+@pytest.mark.parametrize("valor", ["rg", "{rg}", "RG"])
+async def test_787_rg_mascarado_pelo_guardrail_faz_a_maria_perguntar_sem_gastar_recusa(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], valor: str
+) -> None:
+    f = await _com_extracao(monkeypatch, {"temProcesso": False, "rg": valor})
+    await f.iniciar()
+    capsys.readouterr()
+    r = await f.responder(RELATO_INVENTADO)
+    assert texto(r).startswith("Qual o RG da pessoa presa?"), "a pergunta do RG, e não 'não consegui ler esse RG'"
+    assert r.get("tentativasRg") is None and r.get("recusasRgFormato") is None
+    assert (await f.estado()).get("rg") is None
+    [descarte] = _descartes(capsys.readouterr().out)
+    assert (descarte["campo"], descarte["motivo"]) == ("rg", "sem_digito")
+
+
+@pytest.mark.parametrize("valor", ["processo-cnj", "{processo-cnj}"])
+async def test_787_processo_mascarado_pelo_guardrail_faz_a_maria_perguntar(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], valor: str
+) -> None:
+    f = await _com_extracao(monkeypatch, {"temProcesso": True, "numeroProcesso": valor})
+    await f.iniciar()
+    capsys.readouterr()
+    r = await f.responder(RELATO_INVENTADO)
+    assert re.search("Qual o número do processo", texto(r)), "a pergunta do número, e não 'não consegui ler'"
+    assert "numeroProcesso" not in await f.estado()
+    [descarte] = _descartes(capsys.readouterr().out)
+    assert (descarte["campo"], descarte["motivo"]) == ("numeroProcesso", "sem_digito")
+
+
+async def test_787_rg_com_digitos_continua_gravado(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Controle: o RG que a IA leu de verdade pula a pergunta, como antes (o mesmo de `test_759_parentesco_reconhecido`)."""
+    f = await _com_extracao(monkeypatch, {"temProcesso": False, "rg": "11111111111"})
+    await f.iniciar()
+    capsys.readouterr()
+    r = await f.responder(RELATO_INVENTADO)
+    assert re.search("Confirma que a pessoa presa é", texto(r))
+    assert _descartes(capsys.readouterr().out) == []
+
+
 async def test_497_tres_cpfs_vao_para_o_atendimento_humano_como_rg_formato_invalido() -> None:
     f = _fluxo()
     await f.iniciar()
