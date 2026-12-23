@@ -19,6 +19,7 @@ from typing import Protocol, TypedDict
 from botocore.exceptions import ClientError
 from langchain_aws import BedrockEmbeddings
 
+from maria.shared.anonimizar import anonimizar
 from maria.shared.bedrock import CONFIG_BOTOCORE, chamar_como_async_caller, cota_como_sdk_js
 from maria.shared.logger import logger
 from maria.shared.pool import PoolAsync, criar_pool
@@ -138,7 +139,7 @@ class _BuscaEmMemoria:
     async def buscar_candidatos(self, mensagem: str, k: int, catalogo: Sequence[FluxoParaIndexar]) -> list[FluxoParaIndexar]:
         if len(catalogo) <= k:
             return list(catalogo)
-        embedding_mensagem = await gerar_embedding(mensagem)
+        embedding_mensagem = await gerar_embedding(anonimizar(mensagem))
         vetores = await asyncio.gather(*(self._embedding_cacheado(f["id"], f["descricao"]) for f in catalogo))
         com_similaridade = [(f, similaridade_cosseno(embedding_mensagem, v)) for f, v in zip(catalogo, vetores, strict=True)]
         # sorted é estável, como o sort de JS: empates mantêm a ordem do catálogo.
@@ -216,7 +217,7 @@ class _BuscaPostgres:
         if len(catalogo) <= k:
             return list(catalogo)
         await self.garantir_indexado(catalogo)
-        embedding_mensagem = _literal_vector(_preencher_dimensoes(await gerar_embedding(mensagem)))
+        embedding_mensagem = _literal_vector(_preencher_dimensoes(await gerar_embedding(anonimizar(mensagem))))
         inicio = time.monotonic()
         async with self._pool.connection() as conexao:
             linhas = await (

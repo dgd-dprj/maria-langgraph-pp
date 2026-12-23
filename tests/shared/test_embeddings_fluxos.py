@@ -174,3 +174,20 @@ async def test_postgres_indexa_com_o_embedding_falso_de_16_posicoes(
     await aquecer_catalogo(catalogo(3))
     cursor = await banco_de_negocio.execute("SELECT count(*) FROM fluxo_embeddings")
     assert (await cursor.fetchone() or (0,))[0] == 3
+
+
+async def test_email_e_numero_do_relato_saem_antes_do_embedding(monkeypatch: pytest.MonkeyPatch) -> None:
+    # #771: o texto que vai ao Titan não leva e-mail nem número longo; a descrição do catálogo segue igual.
+    enviados: list[str] = []
+
+    async def espiao(texto: str) -> list[int]:
+        enviados.append(texto)
+        return embedding_falso(texto)
+
+    monkeypatch.setattr(embeddings_fluxos, "gerar_embedding", espiao)
+    c = catalogo(12)
+    await buscar_candidatos("meu e-mail é fulano@exemplo.com e meu CPF 123.456.789-00", 3, c)
+    assert "fulano@exemplo.com" not in " ".join(enviados)
+    assert "123.456.789-00" not in " ".join(enviados)
+    assert any("[e-mail]" in t and "[número]" in t for t in enviados)
+    assert c[0]["descricao"] in enviados
