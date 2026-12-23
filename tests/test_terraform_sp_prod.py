@@ -71,7 +71,7 @@ def test_as_chaves_de_segredo_da_producao() -> None:
     sp = _chaves_de_segredos(_texto(SP / "prod.tf"))
     # #411: a produção em SP tem as chaves da Lambda de e-mail; #581: e a do STATUS_API_KEY (segredo próprio, só em SP).
     assert sp == [
-        ["VERDE_API_URL", "VERDE_JWT_TOKEN", "VERDE_CLIENT_ID", "DATABASE_URL", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "API_KEY"],
+        ["VERDE_API_URL", "VERDE_JWT_TOKEN", "VERDE_CLIENT_ID", "DATABASE_URL", "API_KEY"],
         ["EMAIL_NUDECON_URL", "EMAIL_NUDECON_API_KEY"],
         ["STATUS_API_KEY"],
     ]
@@ -94,3 +94,10 @@ def test_a_producao_tem_cloudfront_proprio_que_manda_o_cabecalho_da_regra_do_alb
     assert regra.groups() == ("X-Maria-Env", "prod")
     # A distribuição do release (cloudfront.tf) não manda cabeçalho: cai no padrão do ALB.
     assert "custom_header" not in _texto(SP / "cloudfront.tf")
+
+
+def test_nenhuma_task_de_sp_recebe_a_chave_do_langsmith() -> None:
+    """#215: a chave de um serviço externo de rastreamento, sem uso, deixa o relato a uma variável de ambiente de sair da
+    infraestrutura (o tracing do LangSmith manda prompt e resposta). Se o tracing for decidido, volta com decisão registrada."""
+    achados = [f.name for f in SP.glob("*.tf") if re.search(r"LANGSMITH|LANGCHAIN_", _texto(f))]
+    assert achados == []
