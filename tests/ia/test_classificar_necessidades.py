@@ -227,3 +227,34 @@ async def test_718_o_esquema_pede_o_campo_prisao(ia: BedrockFalso) -> None:
     item = cn.esquema(["pp"])["properties"]["necessidades"]["items"]
     assert item["properties"]["prisao"]["enum"] == ["pedido", "recente", "contexto", "nao_se_aplica"]
     assert "prisao" in item["required"]
+
+
+def _item(id_: str, origem: str) -> dict[str, Any]:
+    return {"id": id_, "evidencia": "trecho", "evidenciaClara": True, "urgente": False, "prisao": "nao_se_aplica", "origem": origem}
+
+
+@pytest.mark.parametrize(
+    ("origens", "ids"),
+    [
+        (("pedido", "so_descreve_a_pessoa"), ["pp"]),  # a saúde que só nasce de "sou cadeirante" sai
+        (("pedido", "pedido"), ["pp", "plano"]),
+        (("so_descreve_a_pessoa", "so_descreve_a_pessoa"), ["pp", "plano"]),  # tudo é descrição: nada sai
+        (("pedido", None), ["pp", "plano"]),  # sem o campo, como antes
+    ],
+)
+async def test_779_o_que_so_descreve_a_pessoa_sai_quando_ha_pedido(
+    ia: BedrockFalso, origens: tuple[str | None, str | None], ids: list[str]
+) -> None:
+    itens = [_item("pp", origens[0] or "pedido"), _item("plano", origens[1] or "pedido")]
+    if origens[1] is None:
+        del itens[1]["origem"]
+    ia.roteirizar(ferramenta({"quantidade": "mais_de_uma", "haAmbiguidade": False, "necessidades": itens}))
+    r = await cn.classificar_necessidades("relato", OPCOES)
+    assert [n["id"] for n in r["necessidades"]] == ids
+    assert all("origem" not in n for n in r["necessidades"]), "o campo é só para a decisão, não sai do módulo"
+
+
+async def test_779_o_esquema_pede_o_campo_origem(ia: BedrockFalso) -> None:
+    item = cn.esquema(["pp"])["properties"]["necessidades"]["items"]
+    assert item["properties"]["origem"]["enum"] == ["pedido", "so_descreve_a_pessoa"]
+    assert "origem" in item["required"]
