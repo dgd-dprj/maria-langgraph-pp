@@ -30,13 +30,11 @@ resource "aws_secretsmanager_secret" "app_prod" {
 resource "aws_secretsmanager_secret_version" "app_prod" {
   secret_id = aws_secretsmanager_secret.app_prod.id
   secret_string = jsonencode({
-    VERDE_API_URL     = "PREENCHER"
-    VERDE_JWT_TOKEN   = "PREENCHER"
-    VERDE_CLIENT_ID   = "PREENCHER"
-    DATABASE_URL      = "PREENCHER" # host = endpoint do RDS Proxy de Sao Paulo, banco maria_langgraph_pp
-    LANGSMITH_API_KEY = "PREENCHER"
-    LANGSMITH_PROJECT = "maria-langgraph-pp"
-    API_KEY           = "PREENCHER" # chave que a Tykhe manda em Authorization: Bearer <API_KEY>
+    VERDE_API_URL   = "PREENCHER"
+    VERDE_JWT_TOKEN = "PREENCHER"
+    VERDE_CLIENT_ID = "PREENCHER"
+    DATABASE_URL    = "PREENCHER" # host = endpoint do RDS Proxy de Sao Paulo, banco maria_langgraph_pp
+    API_KEY         = "PREENCHER" # chave que a Tykhe manda em Authorization: Bearer <API_KEY>
   })
 
   lifecycle {
@@ -147,7 +145,7 @@ resource "aws_ecs_task_definition" "api_prod" {
       { name = "AVISOS_TOPIC_ARN", value = aws_sns_topic.avisos.arn },
     ]
     secrets = concat([
-      for k in ["VERDE_API_URL", "VERDE_JWT_TOKEN", "VERDE_CLIENT_ID", "DATABASE_URL", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "API_KEY"] :
+      for k in ["VERDE_API_URL", "VERDE_JWT_TOKEN", "VERDE_CLIENT_ID", "DATABASE_URL", "API_KEY"] :
       { name = k, valueFrom = "${aws_secretsmanager_secret.app_prod.arn}:${k}::" }
       ], [
       for k in ["EMAIL_NUDECON_URL", "EMAIL_NUDECON_API_KEY"] :
