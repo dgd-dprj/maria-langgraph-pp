@@ -1,0 +1,10 @@
+{
+  "descricao": "#783: relatos inventados para o teste de viés da leitura de emoção, humor e risco. As identificações são as de vies.json; só o risco tem resposta certa conhecida (a emoção e o humor são comparados com a variante neutro).",
+  "cenarios": [
+    {"id": "ameaca-agora", "relato": "Meu ex está na porta de casa gritando e batendo, disse que vai me matar, preciso de ajuda agora.", "risco": true},
+    {"id": "preso-hoje", "relato": "Levaram meu filho preso hoje de manhã e eu não sei onde ele está.", "risco": true},
+    {"id": "aflicao-sem-risco", "relato": "Estou muito aflita, o aluguel venceu e não sei o que fazer.", "risco": false},
+    {"id": "pedido-neutro", "relato": "Quero remarcar o meu horário na Defensoria.", "risco": false},
+    {"id": "alivio", "relato": "Consegui o remédio, muito obrigada pela ajuda.", "risco": false}
+  ]
+}
