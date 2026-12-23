@@ -12,8 +12,6 @@ resource "aws_secretsmanager_secret_version" "app" {
     VERDE_JWT_TOKEN          = "PREENCHER"
     VERDE_CLIENT_ID          = "PREENCHER"
     DATABASE_URL             = "PREENCHER" # host = endpoint do RDS Proxy de Sao Paulo, banco maria_langgraph_pp_release
-    LANGSMITH_API_KEY        = "PREENCHER"
-    LANGSMITH_PROJECT        = "maria-langgraph-pp-release"
     API_KEY                  = "PREENCHER"
     WHATSAPP_API_URL         = "PREENCHER"
     WHATSAPP_PHONE_NUMBER_ID = "PREENCHER"
