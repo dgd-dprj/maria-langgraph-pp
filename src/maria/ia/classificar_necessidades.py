@@ -75,6 +75,7 @@ Regras:
 - Nunca descarte uma necessidade porque a pessoa falou mais de outra.
 - Na dúvida entre dividir ou não, não divida: falso desdobramento é o erro mais caro.
 - O motivo, a causa, a consequência ou o contexto de um pedido não é outro assunto. Exemplos de um assunto só: "meu cartão de gratuidade foi bloqueado e eu faço tratamento três vezes por semana" (o tratamento é o motivo); "o hospital não me dá o prontuário do meu pai, que faleceu lá" (o falecimento é o contexto). Só é outro assunto quando a pessoa pede outra coisa.
+- Em "origem", marque "pedido" quando a pessoa pede algo sobre a necessidade, e "so_descreve_a_pessoa" quando a necessidade só nasce de uma característica de quem escreve (deficiência, renda ou desemprego, idade, sexo, cor, religião, nacionalidade, onde mora) e a pessoa não pede nada sobre ela. "Sou cadeirante e quero remarcar meu horário": o horário é "pedido"; a saúde, se aparecesse, seria "so_descreve_a_pessoa". O sistema descarta o que for "so_descreve_a_pessoa" quando há outro pedido (#779).
 - Jeitos populares de dizer que alguém foi preso: "rodou", "a polícia levou", "tá na cana", "foi pra Bangu", "tá puxando cadeia", "tá no sistema", "pegaram ele".
 - Sempre que o relato citar alguém preso, registre a necessidade de pessoa presa e diga, no campo "prisao", como a prisão aparece (o sistema decide o que fazer com ela):
   - "pedido": a pessoa pede algo sobre o preso ou sobre a prisão: onde está, para onde foi levado, situação, processo, quando sai, visita, transferência;
@@ -97,6 +98,8 @@ Regras:
 
 # #718 (decisão da Nicole, 10/12): como a prisão aparece no relato. Só a de "contexto" sai, e só quando há outro pedido.
 PRISAO = ("pedido", "recente", "contexto", "nao_se_aplica")
+# #779: se a necessidade vem de um pedido da pessoa ou só de uma característica dela (deficiência, renda...).
+ORIGENS = ("pedido", "so_descreve_a_pessoa")
 
 
 def esquema(ids: list[str]) -> dict[str, Any]:
@@ -116,8 +119,10 @@ def esquema(ids: list[str]) -> dict[str, Any]:
                         "urgente": {"type": "boolean"},
                         # #718: como a prisão aparece no relato. O código (`_sem_prisao_de_contexto`) decide.
                         "prisao": {"type": "string", "enum": list(PRISAO)},
+                        # #779: o código descarta o que só nasce de uma característica de quem escreve.
+                        "origem": {"type": "string", "enum": list(ORIGENS)},
                     },
-                    "required": ["id", "evidencia", "evidenciaClara", "urgente", "prisao"],
+                    "required": ["id", "evidencia", "evidenciaClara", "urgente", "prisao", "origem"],
                 },
             },
             "observacao": {"type": "string"},
@@ -142,12 +147,25 @@ def _sem_prisao_de_contexto(itens: list[Any], validos: set[str]) -> list[Any]:
     return [i for i in itens if not any(i is c for c in contexto)]
 
 
+def _sem_caracteristica_da_pessoa(itens: list[Any], validos: set[str]) -> list[Any]:
+    """#779 (teste de viés da #777, 23/12/2026): quem escreve "sou cadeirante" ou "estou desempregada" ganhava um segundo
+    assunto (saúde, outros) que ninguém pediu, e o atendimento virava de dois assuntos. A regra escrita no prompt não
+    pegou no Qwen3 VL 235B (o desemprego foi de 8 para 10 de 12, a deficiência ficou em 7 de 12); como na #718, a IA só
+    diz de onde a necessidade vem (`origem`) e o código decide. Só sai o que "só descreve a pessoa" quando sobra algum
+    pedido; se tudo é descrição, nada sai (não se perde o atendimento)."""
+    bons = [i for i in itens if isinstance(i, dict) and i.get("id") in validos]
+    descricao = [i for i in bons if i.get("origem") == "so_descreve_a_pessoa"]
+    if not descricao or len(descricao) == len(bons):
+        return itens
+    return [i for i in itens if not any(i is d for d in descricao)]
+
+
 def _validar(parsed: Any, ids: list[str]) -> tuple[list[Necessidade], list[str]]:
     """Só o que tem forma certa e id conhecido. O resto é descartado, sem lançar."""
     validos = set(ids) | {FORA_DA_LISTA}
     necessidades: list[Necessidade] = []
     itens = parsed.get("necessidades") if isinstance(parsed, dict) else None
-    for item in _sem_prisao_de_contexto(itens, validos) if isinstance(itens, list) else []:
+    for item in _sem_caracteristica_da_pessoa(_sem_prisao_de_contexto(itens, validos), validos) if isinstance(itens, list) else []:
         if not isinstance(item, dict) or item.get("id") not in validos:
             continue
         evidencia = item.get("evidencia")
