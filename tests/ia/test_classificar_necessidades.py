@@ -175,3 +175,55 @@ async def test_saida_coerente_nao_repete(ia: BedrockFalso, saida: dict[str, Any]
     ia.roteirizar(ferramenta(saida))
     await cn.classificar_necessidades("relato", OPCOES)
     assert len(ia.requisicoes) == 1
+
+
+# #718 (decisão da Nicole, 10/12): a prisão citada só como contexto sai quando há outro pedido; o código decide.
+def _pp(prisao: str) -> dict[str, Any]:
+    from maria.fluxos import ID_PESSOA_PRESA
+
+    return {"id": ID_PESSOA_PRESA, "evidencia": "ta preso", "evidenciaClara": True, "urgente": False, "prisao": prisao}
+
+
+PLANO_ITEM = {"id": "plano", "evidencia": "o plano negou", "evidenciaClara": True, "urgente": False, "prisao": "nao_se_aplica"}
+
+
+def _opcoes_com_pp() -> list[cn.OpcaoParaNecessidades]:
+    from maria.fluxos import ID_PESSOA_PRESA
+
+    return [{"id": ID_PESSOA_PRESA, "nome": "pessoa-presa", "descricao": "alguém preso"}, OPCOES[1]]
+
+
+@pytest.mark.parametrize(("prisao", "fica"), [("contexto", False), ("pedido", True), ("recente", True), ("nao_se_aplica", True)])
+async def test_718_prisao_de_contexto_sai_quando_ha_outro_pedido(ia: BedrockFalso, prisao: str, fica: bool) -> None:
+    from maria.fluxos import ID_PESSOA_PRESA
+
+    ia.roteirizar(ferramenta({"quantidade": "mais_de_uma", "haAmbiguidade": False, "necessidades": [_pp(prisao), PLANO_ITEM]}))
+    r = await cn.classificar_necessidades("relato", _opcoes_com_pp())
+    ids = [n["id"] for n in r["necessidades"]]
+    assert ids == ([ID_PESSOA_PRESA, "plano"] if fica else ["plano"])
+    assert all("prisao" not in n for n in r["necessidades"]), "o campo é só para a decisão, não sai do módulo"
+
+
+async def test_718_prisao_de_contexto_fica_quando_e_o_unico_assunto(ia: BedrockFalso) -> None:
+    from maria.fluxos import ID_PESSOA_PRESA
+
+    ia.roteirizar(ferramenta({"quantidade": "uma", "haAmbiguidade": False, "necessidades": [_pp("contexto")]}))
+    r = await cn.classificar_necessidades("relato", _opcoes_com_pp())
+    assert [n["id"] for n in r["necessidades"]] == [ID_PESSOA_PRESA]
+
+
+async def test_718_outro_pedido_com_id_invalido_nao_conta(ia: BedrockFalso) -> None:
+    from maria.fluxos import ID_PESSOA_PRESA
+
+    inventado = {**PLANO_ITEM, "id": "inventado"}
+    ia.roteirizar(ferramenta({"quantidade": "mais_de_uma", "haAmbiguidade": False, "necessidades": [_pp("contexto"), inventado]}))
+    r = await cn.classificar_necessidades("relato", _opcoes_com_pp())
+    assert [n["id"] for n in r["necessidades"]] == [ID_PESSOA_PRESA]
+
+
+async def test_718_o_esquema_pede_o_campo_prisao(ia: BedrockFalso) -> None:
+    ia.roteirizar(ferramenta({"quantidade": "sem_id_compativel", "haAmbiguidade": False, "necessidades": []}))
+    await cn.classificar_necessidades("relato", OPCOES)
+    item = cn.esquema(["pp"])["properties"]["necessidades"]["items"]
+    assert item["properties"]["prisao"]["enum"] == ["pedido", "recente", "contexto", "nao_se_aplica"]
+    assert "prisao" in item["required"]

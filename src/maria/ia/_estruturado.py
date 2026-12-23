@@ -32,6 +32,7 @@ from langchain_core.runnables import RunnableLambda
 
 from maria.shared import _js
 from maria.shared._js import AUSENTE
+from maria.shared.anonimizar import anonimizar
 from maria.shared.bedrock import CONFIG_BOTOCORE, cota_como_sdk_js
 from maria.shared.contexto import contexto_atual
 from maria.shared.logger import logger, serializar_erro
@@ -173,8 +174,16 @@ def _com_parsed(raw: Any) -> dict[str, Any]:
     return {"raw": raw, "parsed": parsed}
 
 
-async def invocar_estruturado(modelo: ChatBedrockConverse, esquema: dict[str, Any], sistema: str, usuario: str) -> dict[str, Any]:
-    """Devolve `{raw, parsed}`; `parsed` é `None` quando a resposta não tem a ferramenta."""
+async def invocar_estruturado(
+    modelo: ChatBedrockConverse, esquema: dict[str, Any], sistema: str, usuario: str, *, anonimizar_usuario: bool = True
+) -> dict[str, Any]:
+    """Devolve `{raw, parsed}`; `parsed` é `None` quando a resposta não tem a ferramenta.
+
+    A mensagem do usuário passa por `anonimizar` (e-mail e números longos) antes de ir ao modelo (#765, Resolução DPRJ 1415).
+    Só a extração livre, que precisa ler RG e número do processo, desliga isso.
+    """
+    if anonimizar_usuario:
+        usuario = anonimizar(usuario)
     tool_config = {
         "tools": [{"toolSpec": {"name": NOME_FERRAMENTA, "inputSchema": {"json": esquema}, "description": DESCRICAO_FERRAMENTA}}],
         "toolChoice": {"tool": {"name": NOME_FERRAMENTA}},

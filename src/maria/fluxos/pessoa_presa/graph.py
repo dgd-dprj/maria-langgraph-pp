@@ -15,6 +15,8 @@ Reproduzido de develop, com issues abertas para depois da migração:
 Regra de `undefined` × `null` (spec 05, tabela 0.2): `temProcesso`,
 `numeroProcesso` e `parentesco` são guardados pela presença da chave; `rg` é
 conflito, decidido como divergência aceita (`None` é o undefined de develop).
+Desde a #759, o que a extração livre devolve é conferido antes (`conferir_extracao`): o `null` do modelo nesses campos
+não pula a pergunta. O `null` que vem da Tykhe (`dadosConhecidos`) segue a tabela 0.2.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from maria.fluxos.pessoa_presa.api import (
     MENSAGEM_FALHA_CADASTRO,
     MENSAGEM_HANDOFF_ORIGEM_NAO_SUPORTADA,
     MENSAGEM_HANDOFF_PROCESSO_NAO_LOCALIZADO,
+    MENSAGEM_HANDOFF_RG_DESCONHECIDO,
     MENSAGEM_HANDOFF_SEM_NUMERO_PROCESSO,
 )
 from maria.fluxos.pessoa_presa.state import PessoaPresaState
@@ -50,7 +53,7 @@ from maria.shared.contexto import contexto_atual
 from maria.shared.cpf import cpf_valido
 from maria.shared.logger import logger
 from maria.shared.parentesco import PEDEM_PERGUNTA, ler_resposta_parentesco, parentesco_pela_resposta, pergunta_curta
-from maria.shared.respostas import resposta_eh_sim
+from maria.shared.respostas import normalizar_resposta, resposta_eh_sim
 from maria.subgrafos.cadastro_pessoa.graph import grafo as subgrafo_cadastro_pessoa
 from maria.subgrafos.identificar_assistido.graph import grafo as subgrafo_identificar_assistido
 
@@ -85,6 +88,51 @@ TEXTO_RG = "Qual o RG da pessoa presa? Pode escrever só os números ou com pont
 # #394 (decisão da Nicole, 2026-11-12): na 3ª recusa pelo formato, a conversa vai para o atendimento humano, com
 # `motivoHandoff: rg_formato_invalido`. A mensagem de recusa diz a tentativa e dá um exemplo fictício.
 LIMITE_RECUSAS_RG_FORMATO = 3
+# #538: "não sei" ou "não tenho" na pergunta do RG, sem nenhum número, não conta como recusa pelo formato e vai para o
+# atendimento humano com `motivoHandoff: rg_desconhecido`.
+# - Decisão da Nicole, 2026-12-21 (no teste da #538, revendo a de 18/11): quem diz que **não tem** o RG ("não tenho",
+#   "perdi", "ficou na delegacia", "tá com ele") vai na hora, sem a Maria perguntar de novo o que a pessoa já respondeu.
+# - Quem diz que **não sabe** ("não sei", "não lembro") recebe uma vez a explicação de onde achar o RG, porque ainda pode
+#   achar o número; na 2ª vez (ou se pedir o atendimento), vai para o atendimento humano.
+LIMITE_RG_DESCONHECIDO = 2
+TEXTO_RG_DESCONHECIDO = (
+    "Tudo bem. O RG fica na carteira de identidade da pessoa presa; se alguém da família tiver uma cópia, o número está "
+    "nela. Se você não tiver o documento agora, me diga que eu passo sua conversa para o atendimento humano."
+)
+# Sem IA, conferidas sem acento, em minúsculas e sem pontuação. Só vale para resposta sem nenhum dígito: "não sei se é
+# esse: 123456789" continua indo ao Verde.
+_NAO = r"(?:nao|n|nem|num|nn)"
+# "não tenho certeza", "não tem problema" e "não, tenho sim" não dizem que a pessoa não tem o RG (revisão do PR).
+_RG_NAO_TEM = re.compile(
+    r"\b(?:"
+    rf"{_NAO} (?:tenho|temos|tem)(?! (?:certeza|problema|sim)\b)|{_NAO} (?:possuo|acho|achei|encontro|encontrei)"
+    r"|tenho nao|tem nao|perd(?:i|eu|emos|eram|ido|ida)|extraviad[oa]|roubad[oa]|roubaram|delegacia|apreendid[oa]s?"
+    r"|levaram|(?:ta|esta|ficou|fica) com (?:ele|ela|a policia|o advogado|a advogada)"
+    r"|sem (?:o |a )?(?:rg|documento|documentos|identidade)"
+    r")\b"
+)
+_RG_NAO_SABE = re.compile(
+    r"\b(?:"
+    rf"{_NAO} (?:sei|sabe|sabemos|lembro|me lembro|lembramos|recordo|faco ideia|conheco|tenho certeza)"
+    r"|sei (?:nao|la)|nem ideia|desconheco|esqueci"
+    r")\b"
+)
+# Quem ainda vai procurar ("não encontrei ainda, vou procurar") não perdeu o RG: recebe a explicação, como o "não sei".
+_VAI_PROCURAR = re.compile(r"\b(?:ainda|vou (?:procurar|ver|pegar|buscar|perguntar|pedir|achar))\b")
+# Um "não" seco na pergunta do RG é "não sei" ou "não tenho": a explicação na 1ª vez, sem a recusa pelo formato.
+_NAO_SECO = frozenset({"nao", "n", "nn", "nao nao"})
+# Depois da 1ª vez, a mensagem diz "me diga que eu passo sua conversa para o atendimento humano": um pedido explícito,
+# ou um "sim" curto, vai para o atendimento humano. "Vou falar com a família" ou "minha mãe passa o número depois" não
+# são pedido (revisão do PR): só com atendente, humano ou um verbo de passar a conversa.
+_PEDE_ATENDIMENTO = re.compile(
+    r"\b(?:atendente|humano|humana|atendimento humano"
+    r"|falar com (?:um |uma |o |a )?(?:atendente|humano|humana|pessoa|alguem)"
+    r"|(?:pode|podem|pode me|me|pode sim) (?:passar|transferir|encaminhar)"
+    r"|(?:passa|passar|transfere|transferir|encaminha|encaminhar) (?:a conversa|pro|pra|para o|para a|para um|para uma))\b"
+)
+_SIM_CURTO = frozenset(
+    {"sim", "s", "pode", "pode sim", "sim pode", "ok", "quero", "por favor", "sim por favor", "pode ser", "isso", "true"}
+)
 # #624: o número do processo tem 20 dígitos (padrão CNJ). Se não fechar, a Maria pergunta uma vez de novo, sem consultar o
 # Verde; na 2ª vez o número segue como digitado e o Verde decide (o fallback é o atendimento humano).
 LIMITE_DIGITOS_PROCESSO = 20
@@ -335,6 +383,56 @@ def texto_confirma_nome(state: PessoaPresaState) -> str:
     return f"Confirma que a pessoa presa é {_js.texto_template(nome)}?"
 
 
+def _parentesco_da_extracao(valor: Any) -> tuple[str | None, str | None]:
+    """O parentesco que a extração devolveu, pelas regras da pergunta do parentesco (#212): o valor da lista, ou o que as
+    palavras reconhecem ("esposa" vira "Esposo(a)"). Devolve o valor e, quando não passa, o motivo."""
+    if not isinstance(valor, str):
+        return None, "tipo_errado"
+    # "Outro" escrito pela IA quer dizer que ela não soube: a Maria pergunta. "Vizinho" ou "namorada", que as palavras
+    # leem como "Outro", valem, como na pergunta do parentesco.
+    if valor.strip() == "Outro":
+        return None, "fora_da_lista"
+    if valor.strip() in PARENTESCOS_PERMITIDOS:
+        return valor.strip(), None
+    # "meu filho" pede a pergunta curta (mãe ou pai), que é a própria pergunta do parentesco: não pula.
+    lido = parentesco_pela_resposta(valor)
+    if lido in PARENTESCOS_PERMITIDOS:
+        return lido, None
+    return None, "fora_da_lista"
+
+
+def conferir_extracao(extraido: Mapping[str, Any]) -> Atualizacao:
+    """#759: o que a extração livre grava na conversa. A IA não grava valor que a Maria não aceitaria da pessoa:
+    - o parentesco passa pelas regras da pergunta do parentesco, e o que não passa faz a Maria perguntar;
+    - o `temProcesso` só pula a pergunta quando é booleano. O texto "false" contaria como verdadeiro (`_js.verdadeiro`), e
+      a Maria pediria o número de quem disse que não tem processo;
+    - o RG e o número do processo só são gravados quando são texto com algo escrito. Um `null` no número pularia a
+      pergunta e consultaria o Verde com o número vazio. O formato deles é conferido depois, como na resposta digitada.
+    Cada campo descartado vai ao log com o motivo, nunca com o valor nem o relato."""
+    atualizacao: Atualizacao = {}
+    for campo in ("temProcesso", "numeroProcesso", "rg", "parentesco"):
+        if campo not in extraido:
+            continue
+        valor, descarte = extraido[campo], None
+        if campo == "temProcesso" and not isinstance(valor, bool):
+            descarte = "tipo_errado"
+        elif campo in ("numeroProcesso", "rg") and not (isinstance(valor, str) and valor.strip()):
+            descarte = "tipo_errado"
+        elif campo == "parentesco":
+            valor, descarte = _parentesco_da_extracao(valor)
+        if descarte is not None:
+            logger.warn(
+                "[pessoa-presa] valor da extração livre descartado; a Maria pergunta",
+                **contexto_atual(),
+                evento="extracao_descartada",
+                campo=campo,
+                motivo=descarte,
+            )
+            continue
+        atualizacao[campo] = valor
+    return atualizacao
+
+
 async def preparar_pergunta_livre(state: PessoaPresaState) -> Atualizacao:
     return dict(await preparar_pergunta("relatoLivre", TEXTO_LIVRE))
 
@@ -342,11 +440,9 @@ async def preparar_pergunta_livre(state: PessoaPresaState) -> Atualizacao:
 async def pedir_livre(state: PessoaPresaState) -> Atualizacao:
     resposta: str = interrupt({"pergunta": _js.coalesce(state.get("perguntaAtualTexto"), TEXTO_LIVRE), "tipo": "texto"})
     extraido = await extrair_campos_livre(resposta)
-    # `...(extraido.x !== undefined ? { x } : {})`: o null do modelo é gravado.
-    atualizacao: Atualizacao = {}
-    for campo in ("temProcesso", "numeroProcesso", "rg", "parentesco"):
-        if campo in extraido:
-            atualizacao[campo] = extraido[campo]
+    # `...(extraido.x !== undefined ? { x } : {})` em develop, que gravava o que viesse, até o null. Desde a #759, o
+    # parentesco e o `temProcesso` são conferidos antes (`conferir_extracao`).
+    atualizacao = conferir_extracao(extraido)
     atualizacao["tokensGastos"] = {
         "input": _js.coalesce(extraido.get("tokensEntrada"), 0),
         "output": _js.coalesce(extraido.get("tokensSaida"), 0),
@@ -361,7 +457,8 @@ def roteamento_inicial(state: PessoaPresaState) -> str:
 
 # Bypass das perguntas: `state.x !== undefined` em develop. Nenhum destes
 # canais recebe undefined em develop, então o undefined é a chave ausente, e
-# um null (Tykhe ou modelo) também pula a pergunta (tabela 0.2).
+# um null (Tykhe ou modelo) também pula a pergunta (tabela 0.2). Desde a #759, o
+# null do modelo no `temProcesso` e no parentesco não chega aqui: a Maria pergunta.
 
 
 async def preparar_pergunta_tem_processo(state: PessoaPresaState) -> Atualizacao:
@@ -522,10 +619,92 @@ def depois_de_tem_processo(state: PessoaPresaState) -> str:
     return "pedirNumeroProcesso" if _js.verdadeiro(_ler(state, "temProcesso")) else "pedirRg"
 
 
+def _sem_pontuacao(resposta: str) -> str:
+    """#538: sem acento, em minúsculas e com a pontuação trocada por espaço ("Não sei..." -> "nao sei")."""
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", normalizar_resposta(resposta)).split())
+
+
+def tipo_rg_desconhecido(resposta: Any) -> str | None:
+    """#538: `nao_tem` ("não tenho", "perdi", "ficou na delegacia"...), `nao_sabe` ("não sei", "não lembro"...) ou None.
+    "Não tem" vale mais: "não tenho o RG, só sei o nome" é `nao_tem`. Resposta com algum dígito nunca entra."""
+    if not isinstance(resposta, str) or any(c.isdigit() for c in resposta):
+        return None
+    texto = _sem_pontuacao(resposta)
+    if texto in _NAO_SECO:
+        return "nao_sabe"
+    nao_tem = _RG_NAO_TEM.search(texto) is not None
+    if nao_tem and not _VAI_PROCURAR.search(texto):
+        return "nao_tem"
+    if nao_tem or _RG_NAO_SABE.search(texto):
+        return "nao_sabe"
+    return None
+
+
+def diz_que_nao_sabe_o_rg(resposta: Any) -> bool:
+    """#538: a pessoa disse que não sabe ou não tem o RG."""
+    return tipo_rg_desconhecido(resposta) is not None
+
+
+def pede_o_atendimento_humano(resposta: Any) -> bool:
+    """#538: depois da 1ª vez, "pode passar", "quero falar com um atendente" ou um "sim" curto, sem nenhum dígito."""
+    if not isinstance(resposta, str) or any(c.isdigit() for c in resposta):
+        return False
+    texto = _sem_pontuacao(resposta)
+    return texto in _SIM_CURTO or _PEDE_ATENDIMENTO.search(texto) is not None
+
+
 def depois_de_pedir_rg(state: PessoaPresaState) -> str:
     rg = _js.coalesce(state.get("rg"), "")
     # #497: um CPF tem o formato de um RG (só números), mas não vai ao Verde.
-    return "valido" if rg_formato_valido(rg) and not cpf_valido(rg) else "invalido"
+    if rg_formato_valido(rg) and not cpf_valido(rg):
+        return "valido"
+    ja_disse = _js.coalesce(state.get("vezesRgDesconhecido"), 0) > 0
+    if diz_que_nao_sabe_o_rg(rg) or (ja_disse and pede_o_atendimento_humano(rg)):
+        return "desconhecido"
+    return "invalido"
+
+
+def _tipo_da_resposta_desconhecida(state: PessoaPresaState) -> str:
+    """#538: `nao_tem`, `nao_sabe` ou `pediu_atendimento` (o pedido depois da explicação)."""
+    return tipo_rg_desconhecido(state.get("rg")) or "pediu_atendimento"
+
+
+async def registrar_rg_desconhecido(state: PessoaPresaState) -> Atualizacao:
+    """#538: conta quantas vezes a pessoa disse que não sabe ou não tem o RG e registra o evento, sem o que ela
+    escreveu (só o tipo). Não conta como recusa pelo formato. O texto sai do estado no nó seguinte."""
+    vezes = _js.coalesce(state.get("vezesRgDesconhecido"), 0) + 1
+    logger.info(
+        "RG desconhecido: a pessoa não sabe ou não tem o RG, ou pediu o atendimento humano",
+        **contexto_atual(),
+        evento="rg_desconhecido",
+        vez=vezes,
+        tipo=_tipo_da_resposta_desconhecida(state),
+    )
+    return {"vezesRgDesconhecido": vezes}
+
+
+def depois_de_registrar_rg_desconhecido(state: PessoaPresaState) -> str:
+    # Decisão de 2026-12-21: "não tenho" (e o pedido do atendimento) encaminha na hora; só o "não sei" é explicado uma vez.
+    if _tipo_da_resposta_desconhecida(state) != "nao_sabe":
+        return "esgotado"
+    return "esgotado" if _js.coalesce(state.get("vezesRgDesconhecido"), 0) >= LIMITE_RG_DESCONHECIDO else "explicar"
+
+
+async def preparar_pergunta_rg_desconhecido(state: PessoaPresaState) -> Atualizacao:
+    preparado = await preparar_pergunta("rgDesconhecido", TEXTO_RG_DESCONHECIDO)
+    # Limpa o texto da pessoa para o `pedirRg` perguntar de novo (como em `preparar_pergunta_rg_invalido`).
+    return {**preparado, "rg": None}
+
+
+async def rg_desconhecido(state: PessoaPresaState) -> Atualizacao:
+    """#538: "não tenho" na hora, ou o 2º "não sei" (ou o pedido do atendimento depois da explicação). O texto da pessoa
+    não fica no estado (nem nos metadados)."""
+    return {
+        "statusFinal": "handoff_humano",
+        "motivoHandoff": "rg_desconhecido",
+        "mensagemFinal": MENSAGEM_HANDOFF_RG_DESCONHECIDO,
+        "rg": None,
+    }
 
 
 async def recusar_rg(state: PessoaPresaState) -> Atualizacao:
@@ -850,6 +1029,9 @@ _construtor.add_node("pedirRg", pedir_rg)
 _construtor.add_node("recusarRg", recusar_rg)
 _construtor.add_node("rgFormatoInvalido", rg_formato_invalido)
 _construtor.add_node("prepararPerguntaRgInvalido", preparar_pergunta_rg_invalido)
+_construtor.add_node("registrarRgDesconhecido", registrar_rg_desconhecido)
+_construtor.add_node("prepararPerguntaRgDesconhecido", preparar_pergunta_rg_desconhecido)
+_construtor.add_node("rgDesconhecido", rg_desconhecido)
 _construtor.add_node("consultarApenado", consultar_apenado)
 _construtor.add_node("prepararPerguntaTentarNovamente", preparar_pergunta_tentar_novamente)
 _construtor.add_node("perguntaTentarNovamente", pergunta_tentar_novamente)
@@ -883,7 +1065,18 @@ _construtor.add_conditional_edges(
 _construtor.add_edge("prepararPerguntaProcessoInvalido", "pedirNumeroProcesso")
 _construtor.add_edge("consultarProcesso", "prepararPerguntaRg")
 _construtor.add_edge("prepararPerguntaRg", "pedirRg")
-_construtor.add_conditional_edges("pedirRg", depois_de_pedir_rg, {"valido": "consultarApenado", "invalido": "recusarRg"})
+_construtor.add_conditional_edges(
+    "pedirRg",
+    depois_de_pedir_rg,
+    {"valido": "consultarApenado", "invalido": "recusarRg", "desconhecido": "registrarRgDesconhecido"},
+)
+_construtor.add_conditional_edges(
+    "registrarRgDesconhecido",
+    depois_de_registrar_rg_desconhecido,
+    {"explicar": "prepararPerguntaRgDesconhecido", "esgotado": "rgDesconhecido"},
+)
+_construtor.add_edge("prepararPerguntaRgDesconhecido", "pedirRg")
+_construtor.add_edge("rgDesconhecido", END)
 _construtor.add_conditional_edges(
     "recusarRg", depois_de_recusar_rg, {"perguntarDeNovo": "prepararPerguntaRgInvalido", "esgotado": "rgFormatoInvalido"}
 )

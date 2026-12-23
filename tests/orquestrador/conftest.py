@@ -30,6 +30,7 @@ class Modelo:
     resumos: list[dict[str, Any]] = field(default_factory=list)
     textos_classificados: list[Any] = field(default_factory=list)
     textos_desambiguados: list[Any] = field(default_factory=list)
+    primeiras_rodadas: list[bool] = field(default_factory=list)
     textos_sumarizados: list[Any] = field(default_factory=list)
     retrievals: int = 0
 
@@ -66,8 +67,9 @@ def modelo(monkeypatch: pytest.MonkeyPatch) -> Iterator[Modelo]:
             }
         return {"necessidades": [], "idsEmAmbiguidade": ids, "viaIA": True, **tokens}
 
-    async def desambiguar(texto: Any, candidatos: Any) -> dict[str, Any]:
+    async def desambiguar(texto: Any, candidatos: Any, *, primeira_rodada: bool = True) -> dict[str, Any]:
         m.textos_desambiguados.append(texto)
+        m.primeiras_rodadas.append(primeira_rodada)
         return Modelo._proximo(m.perguntas)
 
     async def sumarizar(texto: Any) -> dict[str, Any]:

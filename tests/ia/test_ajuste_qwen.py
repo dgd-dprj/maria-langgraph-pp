@@ -8,6 +8,7 @@ import pytest
 
 from maria.ia import classificar_fluxos, classificar_necessidades, desambiguar
 from maria.ia.ajuste_qwen import (
+    SUFIXO_CLAREZA_DESAMBIGUAR,
     SUFIXO_DESAMBIGUAR,
     SUFIXO_FLUXOS,
     SUFIXO_NECESSIDADES,
@@ -45,7 +46,7 @@ def test_so_o_qwen_recebe_o_sufixo(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_sufixos_nao_tem_chaves() -> None:
     # SISTEMA usa .format e o sufixo entra em f-string: chave aqui quebraria o prompt.
-    for texto in (SUFIXO_NECESSIDADES, SUFIXO_FLUXOS, SUFIXO_DESAMBIGUAR, SUFIXO_PARENTESCO):
+    for texto in (SUFIXO_NECESSIDADES, SUFIXO_FLUXOS, SUFIXO_DESAMBIGUAR, SUFIXO_CLAREZA_DESAMBIGUAR, SUFIXO_PARENTESCO):
         assert "{" not in texto
         assert "}" not in texto
 
@@ -115,5 +116,6 @@ async def test_desambiguacao_qwen_cita_as_opcoes_e_outro_modelo_fica_identico_47
     com_haiku = await _sistema_da_desambiguacao(monkeypatch, HAIKU)
     com_qwen = await _sistema_da_desambiguacao(monkeypatch, QWEN)
     assert SUFIXO_DESAMBIGUAR not in com_haiku and SUFIXO_TOM_DESAMBIGUAR not in com_haiku
-    # #508: o Qwen também ganha o tom acolhedor; o Haiku (produção) fica idêntico.
-    assert com_qwen == com_haiku + SUFIXO_DESAMBIGUAR + SUFIXO_TOM_DESAMBIGUAR
+    assert SUFIXO_CLAREZA_DESAMBIGUAR not in com_haiku
+    # #508: o Qwen também ganha o tom acolhedor; #414: e a clareza. O Haiku fica idêntico.
+    assert com_qwen == com_haiku + SUFIXO_DESAMBIGUAR + SUFIXO_TOM_DESAMBIGUAR + SUFIXO_CLAREZA_DESAMBIGUAR

@@ -42,6 +42,7 @@ CAMPOS_INTERNOS = frozenset(
         "dadosApenado",
         "dadosPessoa",
         "dadosOutraPessoa",
+        "vezesRgDesconhecido",
     }
 )
 # Ficam fora da lista, de propósito, os campos que o próprio orquestrador manda em `assuntosPendentes[].dadosConhecidos`

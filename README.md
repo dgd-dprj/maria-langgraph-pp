@@ -125,6 +125,7 @@ Ferramentas fora do Python: o **Node.js** só é preciso para os hooks do Claude
 - [`docs/bridge-whatsapp.md`](docs/bridge-whatsapp.md): o bridge do WhatsApp (só no ambiente de release).
 - [`docs/guia-teste-homologacao.md`](docs/guia-teste-homologacao.md): o roteiro para a equipe testar no release, pelo WhatsApp e pela Tykhe, com o que já foi conferido e onde focar. **Corrigido em 2026-10-26:** a equipe está testando na produção, e não no release (ver o aviso no topo do guia).
 - [`docs/testes.md`](docs/testes.md): como os testes são organizados e rodados, e o que roda no CI.
+- [`docs/banco-de-frases.md`](docs/banco-de-frases.md): o banco de frases inventadas que mede o entendimento das respostas, e o relatório mensal só com contagens (#750).
 - [`docs/novo-fluxo.md`](docs/novo-fluxo.md): passo a passo para criar um fluxo novo.
 - [`scripts/README.md`](scripts/README.md): os scripts de manutenção e quando rodar cada um.
 - [`docs/padroes-issues.md`](docs/padroes-issues.md), [`docs/padroes-branch.md`](docs/padroes-branch.md), [`docs/padroes-commits.md`](docs/padroes-commits.md), [`docs/padroes-pull-request.md`](docs/padroes-pull-request.md): convenções de contribuição.

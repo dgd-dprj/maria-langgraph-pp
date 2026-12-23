@@ -56,6 +56,12 @@ variable "bedrock_model_arns" {
   description = "ARNs que a task role pode invocar no Bedrock. O padrão cobre os modelos Qwen in-region (dados no Brasil), o Ministral 14B (a volta atrás do Qwen, #482) e o Titan Embed Text v2 (embeddings dos fluxos, `BEDROCK_EMBEDDING_MODEL_ID`). Para um perfil global (ex.: Claude Haiku), acrescente o inference-profile e o foundation-model das outras regiões."
 }
 
+variable "bedrock_guardrail_id" {
+  type        = string
+  default     = "yf9eljyyeljm"
+  description = "ID do guardrail `maria-anonimizar-entrada` do Bedrock (sa-east-1), que mascara nome, endereço, telefone, e-mail, CPF, RG e processo na entrada (#767). Criado pelo CLI, fora do Terraform por enquanto. A task role precisa de `bedrock:ApplyGuardrail` nele para o enforcement da conta não derrubar as chamadas. Vazio = sem a permissão."
+}
+
 variable "bedrock_projeto_sentimento" {
   type        = string
   default     = "proj_g4uengtpffhdsmnqhqh6"
@@ -93,7 +99,7 @@ variable "avisos_resumo_diario" {
 }
 
 variable "alarmes_infra" {
-  description = "Liga os alarmes de infra da produção que avisam no tópico de avisos (#583): sem tarefa, pouco espaço e CPU alta no banco."
+  description = "Liga os alarmes de infra da produção que avisam no tópico de avisos (#583): sem tarefa, pouco espaço e CPU alta no banco, e 401 do Verde (#550)."
   type        = bool
   default     = true
 }
@@ -108,4 +114,10 @@ variable "alarme_banco_cpu_percentual" {
   description = "CPU do banco, em %, acima da qual o alarme dispara depois de 10 minutos (#583)."
   type        = number
   default     = 80
+}
+
+variable "alarme_verde_401_por_hora" {
+  description = "Respostas 401 do Verde na produção, por hora, acima das quais o alarme dispara (#550). Cada consulta tenta até 3 vezes."
+  type        = number
+  default     = 5
 }

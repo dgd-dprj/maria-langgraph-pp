@@ -64,6 +64,10 @@ MENSAGEM_HANDOFF_ORIGEM_NAO_SUPORTADA = (
 MENSAGEM_HANDOFF_PROCESSO_NAO_LOCALIZADO = (
     "Não consegui localizar esse número de processo no sistema. Vou encaminhar seu atendimento pra equipe conferir com você."
 )
+# #538 (decisão da Nicole, 2026-11-18): a pessoa disse duas vezes que não sabe ou não tem o RG. Texto da issue.
+MENSAGEM_HANDOFF_RG_DESCONHECIDO = (
+    "Tudo bem. Sem o RG, não consigo encontrar a pessoa presa por aqui. Vou passar sua conversa para o atendimento humano."
+)
 MENSAGEM_FALHA_CADASTRO = (
     "Não consegui localizar nem cadastrar seus dados no sistema. Vou encaminhar seu atendimento pra um atendente confirmar manualmente."
 )

@@ -59,12 +59,15 @@ def test_a_task_pode_chamar_o_qwen_e_a_volta_atras_para_o_ministral_14b() -> Non
 
 
 def test_alarmes_de_infra_da_producao_avisam_na_entrada_e_na_volta() -> None:
-    """#583: sem tarefa, pouco espaço e CPU alta no banco publicam no tópico de avisos nos dois sentidos."""
+    """#583 e #550: sem tarefa, pouco espaço e CPU alta no banco e 401 do Verde publicam no tópico de avisos nos dois sentidos."""
     alarmes = _texto("alarmes.tf")
     blocos = re.findall(r'resource "aws_cloudwatch_metric_alarm" "(\w+)"', alarmes)
-    assert blocos == ["prod_sem_tarefa", "banco_pouco_espaco", "banco_cpu_alta"]
-    assert alarmes.count("alarm_actions       = local.alarme_aviso") == 3
-    assert alarmes.count("ok_actions          = local.alarme_aviso") == 3
+    assert blocos == ["prod_sem_tarefa", "banco_pouco_espaco", "banco_cpu_alta", "verde_401_prod"]
+    assert alarmes.count("alarm_actions       = local.alarme_aviso") == 4
+    assert alarmes.count("ok_actions          = local.alarme_aviso") == 4
+    # #550: o filtro lê só o 401 do Verde no log da produção (nunca o do release).
+    assert 'pattern        = "{ $.evento = \\"verde_chamada\\" && $.status = 401 }"' in alarmes
+    assert "aws_cloudwatch_log_group.api_prod.name" in alarmes
     assert "aws_ecs_service.api_prod.name" in alarmes and "api-release" not in alarmes
 
 
@@ -92,3 +95,14 @@ def test_o_papel_do_ci_le_os_segredos_do_email_para_o_plan_agendado() -> None:
     bloco = bloco[: bloco.index("}")]
     assert 'actions   = ["secretsmanager:GetSecretValue"]' in bloco
     assert "aws_secretsmanager_secret.email_nudecon.arn" in bloco and "aws_secretsmanager_secret.email_nudecon_prod.arn" in bloco
+
+
+def test_a_task_pode_aplicar_so_o_guardrail_de_anonimizacao() -> None:
+    """#767: `bedrock:ApplyGuardrail` só no ARN do guardrail, nunca em `*`; o documento é o mesmo do release e da produção."""
+    iam = _texto("iam.tf")
+    bloco = re.search(r'dynamic "statement"\s*\{(.*?)\n  \}\n', iam, re.S)
+    assert bloco is not None
+    assert '"bedrock:ApplyGuardrail"' in bloco.group(1)
+    assert "guardrail/${var.bedrock_guardrail_id}" in bloco.group(1)
+    assert '"*"' not in bloco.group(1)
+    assert "data.aws_iam_policy_document.task.json" in _texto("prod.tf")

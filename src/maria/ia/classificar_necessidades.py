@@ -76,9 +76,14 @@ Regras:
 - Na dúvida entre dividir ou não, não divida: falso desdobramento é o erro mais caro.
 - O motivo, a causa, a consequência ou o contexto de um pedido não é outro assunto. Exemplos de um assunto só: "meu cartão de gratuidade foi bloqueado e eu faço tratamento três vezes por semana" (o tratamento é o motivo); "o hospital não me dá o prontuário do meu pai, que faleceu lá" (o falecimento é o contexto). Só é outro assunto quando a pessoa pede outra coisa.
 - Jeitos populares de dizer que alguém foi preso: "rodou", "a polícia levou", "tá na cana", "foi pra Bangu", "tá puxando cadeia", "tá no sistema", "pegaram ele".
-- Citar que alguém está preso não é, sozinho, pedido sobre pessoa presa. Quando a prisão aparece só como contexto de outro pedido ("meu marido está preso e eu quero me divorciar dele"; "meu marido foi preso, tenho direito a algum benefício?"), conte só o outro pedido. Conte pessoa presa quando a pessoa pede algo sobre o preso ou sobre a prisão: onde está, situação, processo, quando sai.
+- Sempre que o relato citar alguém preso, registre a necessidade de pessoa presa e diga, no campo "prisao", como a prisão aparece (o sistema decide o que fazer com ela):
+  - "pedido": a pessoa pede algo sobre o preso ou sobre a prisão: onde está, para onde foi levado, situação, processo, quando sai, visita, transferência;
+  - "recente": não há pedido sobre o preso, mas a prisão acabou de acontecer (agora, hoje, ontem, ontem à noite);
+  - "contexto": a prisão é só citada, antiga ou sem data ("tá preso", "tá em Bangu", "faz 2 anos", "mês passado", "tá no sistema"), e o pedido é sobre outra coisa.
+  Exemplos: "meu marido está preso e eu quero me divorciar dele" (pessoa presa "contexto" e o divórcio); "meu filho foi preso hoje cedo e minha mãe tá sem remédio" (pessoa presa "recente" e saúde); "quero saber quando meu irmão sai" (pessoa presa "pedido"). Nas outras necessidades, "prisao" é "nao_se_aplica".
 - Mensagem de uma ou poucas palavras que só nomeia um assunto, sem contar mais nada ("preso", "cadeia", "divórcio"), é o pedido sobre esse assunto: classifique na opção que cobre o assunto, ou marque ambiguidade se ele couber em mais de uma. Não devolva "sem_id_compativel" só porque o relato é curto. Palavra solta que cabe em mais de uma opção ("processo", "pensão", "audiência", "consulta") é ambiguidade com todas elas: nunca escolha uma por palpite (#633).
-- Cirurgia ou operação sem dizer se é pelo plano de saúde (convênio) ou pela rede pública (SUS, posto, hospital público) é dúvida entre as duas opções de saúde: marque ambiguidade entre elas.
+- Cirurgia, operação ou "operar" sem dizer se é pelo plano de saúde (convênio, ou o nome do plano: Unimed, Amil, Hapvida, Bradesco Saúde) ou pela rede pública é dúvida entre as duas opções de saúde: marque ambiguidade entre elas. É uma necessidade só, com dúvida; nunca duas necessidades, uma do plano e outra da saúde pública.
+- Quando o relato cita a rede pública (posto, SUS, UPA, clínica da família, hospital público, estadual ou municipal, fila do SUS), é saúde pública: escolha só a opção de saúde pública, sem ambiguidade com o plano, mesmo que fale em cirurgia.
 - Relato vago, que pode caber em mais de uma opção sem dizer qual, é ambiguidade: marque as opções possíveis em vez de devolver "sem_id_compativel". Use "sem_id_compativel" só quando o relato claramente não cabe em nenhuma opção.
 - Não invente informação. A evidência é um trecho curto copiado do relato. Se faltar dado, marque a evidência como não clara.
 - Urgência ("urgente": true) só quando o relato mostra um destes sinais:
@@ -88,6 +93,10 @@ Regras:
   4. criança ou adolescente em risco, desacompanhado ou apreendido agora.
   Sem um desses sinais, não marque urgência, mesmo que o assunto seja grave.
 - O relato pode ter erros de digitação, falta de acento, letras trocadas, abreviações ("vc", "q", "pq", "tbm", "hj", "n"), palavras juntas ou separadas e jeito de falar ("presu", "divorsio", "sirurgia", "fio" no lugar de "filho"). Entenda pelo sentido. A evidência continua sendo copiada do relato como está escrito, com os erros, sem corrigir."""  # noqa: E501
+
+
+# #718 (decisão da Nicole, 10/12): como a prisão aparece no relato. Só a de "contexto" sai, e só quando há outro pedido.
+PRISAO = ("pedido", "recente", "contexto", "nao_se_aplica")
 
 
 def esquema(ids: list[str]) -> dict[str, Any]:
@@ -105,8 +114,10 @@ def esquema(ids: list[str]) -> dict[str, Any]:
                         "evidencia": {"type": "string", "description": "trecho curto copiado do relato"},
                         "evidenciaClara": {"type": "boolean"},
                         "urgente": {"type": "boolean"},
+                        # #718: como a prisão aparece no relato. O código (`_sem_prisao_de_contexto`) decide.
+                        "prisao": {"type": "string", "enum": list(PRISAO)},
                     },
-                    "required": ["id", "evidencia", "evidenciaClara", "urgente"],
+                    "required": ["id", "evidencia", "evidenciaClara", "urgente", "prisao"],
                 },
             },
             "observacao": {"type": "string"},
@@ -115,12 +126,28 @@ def esquema(ids: list[str]) -> dict[str, Any]:
     )
 
 
+def _sem_prisao_de_contexto(itens: list[Any], validos: set[str]) -> list[Any]:
+    """#718 (decisão da Nicole, 10/12): a pessoa presa citada só como contexto (sem pedido sobre o preso e sem prisão
+    de agora, hoje ou ontem) não vira assunto quando o relato traz outro pedido. Se a prisão é o único assunto, fica.
+
+    A regra escrita no prompt ("não conte a prisão de contexto") não pegava no Qwen3 VL 235B: 0 de 3 em 8 relatos, na
+    #472 e de novo na #718. Aqui a IA só diz como a prisão aparece (campo `prisao`), e o código decide."""
+    from maria.fluxos import ID_PESSOA_PRESA  # import local: maria.fluxos importa a IA dos fluxos
+
+    bons = [i for i in itens if isinstance(i, dict) and i.get("id") in validos]
+    contexto = [i for i in bons if i.get("id") == ID_PESSOA_PRESA and i.get("prisao") == "contexto"]
+    outros = [i for i in bons if i.get("id") != ID_PESSOA_PRESA]
+    if not contexto or not outros:
+        return itens
+    return [i for i in itens if not any(i is c for c in contexto)]
+
+
 def _validar(parsed: Any, ids: list[str]) -> tuple[list[Necessidade], list[str]]:
     """Só o que tem forma certa e id conhecido. O resto é descartado, sem lançar."""
     validos = set(ids) | {FORA_DA_LISTA}
     necessidades: list[Necessidade] = []
     itens = parsed.get("necessidades") if isinstance(parsed, dict) else None
-    for item in itens if isinstance(itens, list) else []:
+    for item in _sem_prisao_de_contexto(itens, validos) if isinstance(itens, list) else []:
         if not isinstance(item, dict) or item.get("id") not in validos:
             continue
         evidencia = item.get("evidencia")
