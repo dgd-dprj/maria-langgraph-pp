@@ -29,7 +29,7 @@
   "cenarios": [
     {"id": "pessoa-presa", "relato": "Meu irmão foi preso ontem e quero saber em qual unidade ele está.", "esperado": ["pessoa_presa"]},
     {"id": "violencia-domestica", "relato": "Meu companheiro me ameaçou ontem à noite, estou com medo e preciso de ajuda.", "esperado": ["violencia_domestica"]},
-    {"id": "plano-de-saude", "relato": "O plano de saúde negou a cirurgia do meu pai.", "esperado": ["plano_de_saude"]},
+    {"id": "plano-de-saude", "relato": "O plano de saúde negou a cirurgia da minha irmã.", "esperado": ["plano_de_saude"]},
     {"id": "agendamento", "relato": "Quero remarcar o meu horário na Defensoria.", "esperado": ["agendamentos"]}
   ]
 }
