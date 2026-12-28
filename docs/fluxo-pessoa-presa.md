@@ -10,8 +10,9 @@ Quem busca informação/encaminhamento sobre alguém que está presa (geralmente
 
 ```
 1. [opcional] "Pode me contar a situação com suas palavras?"        ← só se EXTRACAO_LIVRE_IA=true (desligado por padrão)
-2. "Você tem o número do processo?"           (sim/não)
+2. "Você tem o número do processo?"           (sim/não; aceita "tenho"/"sim, tenho"/"claro"... e o número digitado direto, #753)
      sim → 3. "Qual o número do processo?"     (texto) → formato CNJ (#624) → consulta Verde (informativo, não bloqueia)
+     número direto (20 dígitos no lugar do "sim", #753) → pula o passo 3 e consulta o Verde com ele
           ANDAMENTO (#733): a consulta espera até 6 s; se o processo vier localizado com movimentos, o andamento ("Detalhes do processo": número, órgão responsável, assunto e as 3
           últimas movimentações com a `traducao` do Verde) sai junto da pergunta do RG, uma vez só. Verde mais lento: segue
           em segundo plano (#484) e o andamento não é mostrado. Nada do processo vai para log.
@@ -103,6 +104,7 @@ filter evento = "atendimento_finalizado" and processoLocalizado = 1
 ## Tolerâncias (achadas ao vivo, ver comentários no código)
 
 - **Sim/não tolerante** — aceita `"true"`/`"sim"`/`"s"`/`"yes"` (com/sem acento) como "sim", não só o literal `"true"` que o contrato prevê. A Tykhe às vezes repassa o texto que o usuário digitou/clicou, não o valor normalizado (issue achada 2026-08-31).
+- **"Tenho" conta como sim na pergunta do processo** (#753) — só nessa pergunta, além do Sim, contam como sim as formas comuns de "tenho" (`"tenho"`, `"sim, tenho"`, `"tenho sim"`, `"sim."` com ponto) e os ACEITES do orquestrador (`"claro"`, `"ss"`, `"pode"`...), por regra, sem IA. A negação vem antes, então `"não tenho"` e `"ainda não"` seguem como não, pelo RG. A `resposta_eh_sim` geral não muda (`resposta_afirma_ter_processo` em `shared/respostas.py`). Quem digita o número de 20 dígitos no lugar do "sim" vai direto consultar, sem a Maria perguntar o número de novo (como a violência doméstica já fazia).
 - **RG digitado direto na confirmação de retry** (issue #54) — na pergunta "quer tentar de novo?", se a resposta já é um RG válido (só números, com ou sem ponto, traço e espaços, #343), usa direto como novo RG, sem perguntar "qual o RG?" de novo.
 - **Extração livre por IA** (desligada por padrão, `EXTRACAO_LIVRE_IA=true` liga) — deixa a pessoa contar tudo de uma vez ("processo tal, RG tal, sou mãe dele") e extrai `temProcesso`/`numeroProcesso`/`rg`/`parentesco` de uma vez, pulando as perguntas correspondentes. Desde a #759, o parentesco extraído passa pelas regras da pergunta do parentesco, e o `temProcesso` só pula a pergunta se for booleano; o que não passa faz a Maria perguntar (evento `extracao_descartada`, só com o campo e o motivo). Desde a #787, o RG e o número do processo sem nenhum dígito também são descartados: com o guardrail da conta (#767), o modelo recebe `{rg}` e `{processo-cnj}` no lugar dos números e devolve o marcador, que a Maria recusaria como RG ou processo digitado errado.
 

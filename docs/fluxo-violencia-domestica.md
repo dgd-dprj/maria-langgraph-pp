@@ -12,7 +12,7 @@ Vítima de violência doméstica buscando ajuda/proteção/encaminhamento juríd
 1. "Você é a vítima de violência doméstica?"   (sim/não)
      não → HANDOFF: nao_e_vitima
      sim → 2.
-2. "Existe algum processo relacionado ao seu caso?"   (sim/não/número direto)
+2. "Existe algum processo relacionado ao seu caso?"   (sim/não/número direto; #753 aceita "tenho"/"sim, tenho"/"claro"... como sim, pela mesma regra da pessoa presa)
      sim ou número direto → 3. "Qual o número do processo?" (se não veio direto) → consulta Verde (informativo)
         não encontrado, < 3 tentativas → "Quer tentar de novo?" (sim/não/número direto)
         esgotou (3 tentativas, ou respondeu "não")  → segue mesmo assim, NUNCA vira handoff (é só informativo)
