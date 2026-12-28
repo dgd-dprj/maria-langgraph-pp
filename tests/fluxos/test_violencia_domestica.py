@@ -77,6 +77,15 @@ async def test_tem_processo_pede_numero_consulta_verde_e_segue_pro_ro() -> None:
     assert isinstance(r["dadosProcesso"]["encontrado"], bool)
 
 
+async def test_753_sim_tenho_pergunta_o_numero_na_vd() -> None:
+    # #753: na violência doméstica, "sim, tenho" também conta como sim e a Maria pede o número.
+    f = _fluxo()
+    await f.iniciar()
+    await f.responder("true")
+    r = await f.responder("Sim, tenho")
+    assert re.search("número do processo", texto(r))
+
+
 async def test_processo_nao_encontrado_tenta_de_novo_e_acerta_issue_75() -> None:
     f = _fluxo()
     await f.iniciar()

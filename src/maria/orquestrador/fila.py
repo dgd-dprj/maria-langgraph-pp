@@ -20,9 +20,11 @@ from maria.fluxos.tipos_tykhe import tipo_tykhe_por_id
 from maria.ia.classificar_necessidades import FORA_DA_LISTA, Necessidade
 from maria.shared.parentesco import atendimento_para_si, fala_como_vitima, quem_esta_preso
 from maria.shared.pendentes_db import SUFIXO_ASSUNTO, chat_id_do_assunto
-from maria.shared.respostas import normalizar_resposta, resposta_eh_nao, resposta_eh_sim
+from maria.shared.respostas import aceitou, normalizar_resposta, recusou
+from maria.shared.respostas import limpar_resposta as _limpa
 
-__all__ = ["SUFIXO_ASSUNTO", "chat_id_do_assunto"]
+# aceitou e recusou vêm de shared/respostas (#753), mas seguem na API do fila: o orquestrador e os testes usam fila.aceitou/recusou.
+__all__ = ["SUFIXO_ASSUNTO", "aceitou", "chat_id_do_assunto", "recusou"]
 
 ID_OUTROS = "tykhe:outros"
 ID_SAIR = "tykhe:sair"
@@ -84,29 +86,6 @@ PALAVRAS_DO_ASSUNTO: dict[str, frozenset[str]] = {
 # Palavras curtas e comuns que não identificam assunto nenhum.
 PALAVRAS_VAZIAS = frozenset(
     {"para", "pela", "pelo", "dela", "dele", "minha", "meu", "essa", "esse", "isso", "quero", "primeiro", "favor", "sobre", "falar"}
-)
-
-# "Pode", "blz", "ok": formas de aceitar a ordem, além do Sim que os fluxos já entendem.
-ACEITES = frozenset(
-    {
-        "pode",
-        "pode ser",
-        "pode sim",
-        "ok",
-        "okay",
-        "blz",
-        "beleza",
-        "isso",
-        "aham",
-        "ss",
-        "sim sim",
-        "claro",
-        "tudo bem",
-        "certo",
-        "ta bom",
-        "ta",
-        "bora",
-    }
 )
 
 NUMERO_POR_EXTENSO = {2: "duas", 3: "três", 4: "quatro", 5: "cinco"}
@@ -563,23 +542,6 @@ def assunto_escolhido(resposta: str, fila: list[ItemFila]) -> int | None:
     melhor = max(pontos)
     # Empate ou nenhuma palavra em comum: não dá para saber.
     return pontos.index(melhor) if melhor > 0 and pontos.count(melhor) == 1 else None
-
-
-def _limpa(resposta: str) -> str:
-    """Sem acento, sem pontuação e com um espaço só: "Pode!" e "pode" são a mesma resposta."""
-    return " ".join(re.sub(r"[^a-z0-9 ]", " ", normalizar_resposta(resposta)).split())
-
-
-def aceitou(resposta: str) -> bool:
-    return resposta_eh_sim(resposta) or _limpa(resposta) in ACEITES or resposta_eh_sim(_limpa(resposta))
-
-
-def recusou(resposta: str) -> bool:
-    """ "Não", "não quero", "prefiro não"... "Não sei" não é recusa: segue a ordem proposta."""
-    limpa = _limpa(resposta)
-    if limpa.startswith("nao sei"):
-        return False
-    return resposta_eh_nao(resposta) or limpa == "nao" or limpa.startswith("nao ") or limpa.endswith(" nao")
 
 
 def para_frente(fila: list[ItemFila], posicao: int) -> list[ItemFila]:

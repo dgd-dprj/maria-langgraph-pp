@@ -53,7 +53,7 @@ from maria.shared.contexto import contexto_atual
 from maria.shared.cpf import cpf_valido
 from maria.shared.logger import logger
 from maria.shared.parentesco import PEDEM_PERGUNTA, ler_resposta_parentesco, parentesco_pela_resposta, pergunta_curta
-from maria.shared.respostas import normalizar_resposta, resposta_eh_sim
+from maria.shared.respostas import normalizar_resposta, resposta_afirma_ter_processo, resposta_eh_sim
 from maria.subgrafos.cadastro_pessoa.graph import grafo as subgrafo_cadastro_pessoa
 from maria.subgrafos.identificar_assistido.graph import grafo as subgrafo_identificar_assistido
 
@@ -478,7 +478,12 @@ async def pedir_tem_processo(state: PessoaPresaState) -> Atualizacao:
     resposta: str = interrupt(
         {"pergunta": _js.coalesce(state.get("perguntaAtualTexto"), TEXTO_TEM_PROCESSO), "tipo": "sim_nao", "opcoes": ["Sim", "Não"]}
     )
-    return {"temProcesso": resposta_eh_sim(resposta)}
+    # Quem já sabe o número costuma digitá-lo direto em vez de "sim" (#753); como a violência doméstica já faz.
+    # Com o número presente, as perguntas do número têm bypass e a Maria vai direto consultar.
+    if formatar_numero_cnj(resposta) is not None:
+        return {"temProcesso": True, "numeroProcesso": resposta}
+    # Vale só para esta pergunta: "sim, tenho", "tenho", "claro"... contam como sim (#753).
+    return {"temProcesso": resposta_afirma_ter_processo(resposta)}
 
 
 async def preparar_pergunta_numero_processo(state: PessoaPresaState) -> Atualizacao:
