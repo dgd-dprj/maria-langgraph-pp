@@ -41,8 +41,8 @@ def _extrair_texto_e_tokens(resposta: Any) -> tuple[str, int, int]:
 
 
 def _trecho_relevante(fonte: dict[str, Any], limiar_similaridade: float) -> bool:
-    """Aceita trechos acima do limiar vetorial ou recuperados por critério lexical explícito."""
-    return float(fonte["similaridade"]) >= limiar_similaridade or bool(fonte.get("achou_por_palavra", False))
+    """Aplica o limiar vetorial real; sinalização lexical não contorna a barreira de recusa."""
+    return float(fonte["similaridade"]) >= limiar_similaridade
 
 
 def _formatar_fontes(fontes_relevantes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -69,28 +69,6 @@ def _eh_recusa_duvida(texto: str) -> bool:
     if normalizado == RECUSA_PADRAO_DUVIDAS.casefold():
         return True
     return normalizado.startswith("não sei responder isso")
-
-
-_PEDIDOS_SAIR_CONVERSA = (
-    "sair da conversa",
-    "sair dessa conversa",
-    "cancelar e sair",
-    "sair do atendimento",
-    "encerrar a conversa",
-    "sair do chat",
-    "#sair",
-)
-
-
-def _falha_validacao_deterministica_duvida(pergunta: str, resposta: str) -> bool:
-    """Regra específica para o caso Q10 (#716): detecta quando a resposta confunde encerrar etapa documental com sair da conversa."""
-    pergunta_norm = " ".join(pergunta.casefold().split())
-    if not any(termo in pergunta_norm for termo in _PEDIDOS_SAIR_CONVERSA):
-        return False
-    resposta_norm = " ".join(resposta.casefold().split())
-    if "#sair" in resposta_norm:
-        return False
-    return "não tenho, encerrar" in resposta_norm or ("não tenho" in resposta_norm and "encerrar" in resposta_norm)
 
 
 def _interpretar_veredito_conferencia(texto_conferencia: str) -> bool:
@@ -207,7 +185,7 @@ class ExplicadorVerde:
         """Modo original do RAG: explica mensagens técnicas das requisições da API Verde."""
         inicio = time.perf_counter()
         consulta = criar_documento_de_mensagem(mensagem, endpoint, metodo, status_http)
-        fontes = self.recuperador.buscar(consulta, limite=3)
+        fontes = self.recuperador.buscar(consulta, limite=3, busca_hibrida=False)
         fontes_relevantes = [fonte for fonte in fontes if _trecho_relevante(fonte, self.limiar_similaridade)]
         if not fontes_relevantes:
             tempo_s = round(time.perf_counter() - inicio, 4)
@@ -275,11 +253,16 @@ class ExplicadorVerde:
             "tempo_s": round(time.perf_counter() - inicio, 4),
         }
 
-    def responder_duvida(self, pergunta: str) -> dict[str, Any]:
+    def responder_duvida(
+        self,
+        pergunta: str,
+        limite: int = 3,
+        busca_hibrida: bool | None = None,
+    ) -> dict[str, Any]:
         """Modo 'dúvidas da pessoa': Agente 1 responde com prompt próprio e Agente 2 confere nos trechos."""
         inicio = time.perf_counter()
         consulta = pergunta.strip()
-        fontes = self.recuperador.buscar(consulta, limite=3)
+        fontes = self.recuperador.buscar(consulta, limite=limite, busca_hibrida=busca_hibrida)
         fontes_relevantes = [fonte for fonte in fontes if _trecho_relevante(fonte, self.limiar_similaridade)]
         fontes_formatadas = _formatar_fontes(fontes_relevantes)
 
@@ -329,18 +312,6 @@ class ExplicadorVerde:
         if _eh_recusa_duvida(resposta_a1):
             return _resposta_recusa_pos_agente_1(
                 motivo_recusa="agente_respondedor",
-                inicio=inicio,
-                dados_a1=dados_a1,
-                in_a1=in_a1,
-                out_a1=out_a1,
-                fontes_formatadas=fontes_formatadas,
-                similaridade_topo=similaridade_topo,
-            )
-
-        # Validação determinística para pedidos de sair da conversa respondidos apenas com opção de etapa.
-        if _falha_validacao_deterministica_duvida(consulta, resposta_a1):
-            return _resposta_recusa_pos_agente_1(
-                motivo_recusa="validacao_deterministica",
                 inicio=inicio,
                 dados_a1=dados_a1,
                 in_a1=in_a1,
