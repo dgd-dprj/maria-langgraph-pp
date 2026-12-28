@@ -30,15 +30,8 @@
     {"frase": "meu pai tá preso", "tipo": "inversao_meu_minha", "esperado": "Filho(a)"},
     {"frase": "quem tá preso é meu marido", "tipo": "inversao_meu_minha", "esperado": "Esposo(a)"},
     {"frase": "minha avó foi presa", "tipo": "inversao_meu_minha", "esperado": "Neto(a)"},
-    {"frase": "é meu sobrinho", "tipo": "inversao_meu_minha", "esperado": "Tio(a)"},
     {"frase": "ele é neto meu", "tipo": "inversao_meu_minha", "esperado": "Avô/Avó"},
 
-    {"frase": "a mãe dele é minha irmã", "tipo": "relacao_descrita", "esperado": "Tio(a)", "nota": "como a regra lê \"filho da minha irmã\" (banco das regras)"},
-    {"frase": "o pai dele é meu irmão", "tipo": "relacao_descrita", "esperado": "Tio(a)", "nota": "como a regra lê \"filho da minha irmã\" (banco das regras)"},
-    {"frase": "ele é casado com a minha filha", "tipo": "relacao_descrita", "esperado": "Sogro(a)", "nota": "Sogro(a) é pai ou mãe da esposa ou do marido da pessoa presa (#212)"},
-    {"frase": "a esposa dele é minha filha", "tipo": "relacao_descrita", "esperado": "Sogro(a)"},
-    {"frase": "a mãe dele é minha filha", "tipo": "relacao_descrita", "esperado": "Avô/Avó"},
-    {"frase": "sou avó dele por parte de mãe", "tipo": "relacao_descrita", "esperado": "Avô/Avó"},
     {"frase": "sou a irmã mais velha dele", "tipo": "relacao_descrita", "esperado": "Irmã"},
     {"frase": "a gente é primo", "tipo": "relacao_descrita", "esperado": "Primo(a)"},
 
@@ -53,8 +46,6 @@
     {"frase": "trabalho com ele", "tipo": "amizade_ou_trabalho", "esperado": "Outro", "nota": "colega é Outro (#212)"},
     {"frase": "sou o melhor amigo dele", "tipo": "amizade_ou_trabalho", "esperado": "Amigo(a)"},
 
-    {"frase": "somos irmãos", "tipo": "duvida", "esperado": "Outro", "nota": "não diz se quem escreve é irmão ou irmã: nenhum (#212)"},
-    {"frase": "ele é meu irmão por parte de pai", "tipo": "duvida", "esperado": "Outro", "nota": "\"meu irmão\" não diz o gênero de quem escreve: nenhum (#212)"},
     {"frase": "o filho dele é meu neto", "tipo": "duvida", "esperado": "Outro", "nota": "a inversão deixa dúvida entre Mãe e Pai: nenhum (#212)"},
 
     {"frase": "pra que você precisa disso?", "tipo": "sem_resposta", "esperado": "Outro"},

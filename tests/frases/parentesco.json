@@ -14,8 +14,9 @@
   "tipos": {
     "parente_direto": "o parentesco numa palavra ou com \"sou a/o\"",
     "jeito_de_whatsapp": "abreviado, sem acento, com risada ou emoji escrito",
-    "pela_familia": "o parentesco dito por outro parente (\"marido da filha dele\")",
-    "precisa_perguntar": "não dá para saber se quem fala é a mãe ou o pai",
+    "pela_familia": "o parentesco dito por outro parente (\"marido da filha dele\", \"o pai dele é meu irmão\")",
+    "inversao": "\"meu\"/\"minha\" diz quem a pessoa presa é para quem fala: inverte (\"é meu sobrinho\")",
+    "precisa_perguntar": "não dá para saber se quem fala é a mãe ou o pai, o irmão ou a irmã",
     "ia_decide": "frase que pede interpretação: a regra deixa para a IA"
   },
   "frases": [
@@ -46,10 +47,22 @@
     {"frase": "mãe da esposa dele", "tipo": "pela_familia", "esperado": "Sogro(a)"},
     {"frase": "irmão da esposa dele", "tipo": "pela_familia", "esperado": "Cunhado(a)"},
     {"frase": "filho do tio dele", "tipo": "pela_familia", "esperado": "Primo(a)"},
+    {"frase": "o pai dele é meu irmão", "tipo": "pela_familia", "esperado": "Tio(a)", "nota": "#755: B dele é meu A"},
+    {"frase": "a mãe dele é minha irmã", "tipo": "pela_familia", "esperado": "Tio(a)", "nota": "#755"},
+    {"frase": "meu irmão é o pai dele", "tipo": "pela_familia", "esperado": "Tio(a)", "nota": "#755: a ordem trocada"},
+    {"frase": "a esposa dele é minha filha", "tipo": "pela_familia", "esperado": "Sogro(a)", "nota": "#755"},
+    {"frase": "a mãe dele é minha filha", "tipo": "pela_familia", "esperado": "Avô/Avó", "nota": "#755"},
+    {"frase": "ele é casado com a minha filha", "tipo": "pela_familia", "esperado": "Sogro(a)", "nota": "#755: inverso do casado"},
+
+    {"frase": "é meu sobrinho", "tipo": "inversao", "esperado": "Tio(a)", "nota": "#755: a cópula sozinha"},
+    {"frase": "sou avó dele por parte de mãe", "tipo": "inversao", "esperado": "Avô/Avó", "nota": "#755: tira 'por parte de'"},
 
     {"frase": "meu filho", "tipo": "precisa_perguntar", "esperado": "pergunta_curta"},
     {"frase": "minha filha", "tipo": "precisa_perguntar", "esperado": "pergunta_curta"},
     {"frase": "ele é meu irmão", "tipo": "precisa_perguntar", "esperado": "pergunta_curta"},
+    {"frase": "somos irmãos", "tipo": "precisa_perguntar", "esperado": "pergunta_curta", "nota": "#755: sem o gênero de quem fala"},
+    {"frase": "ele é meu irmão por parte de pai", "tipo": "precisa_perguntar", "esperado": "pergunta_curta", "nota": "#755"},
+    {"frase": "o irmão dele é meu irmão", "tipo": "precisa_perguntar", "esperado": "pergunta_curta", "nota": "#755: B dele é meu A sem gênero"},
 
     {"frase": "sou a mãe do joão", "tipo": "ia_decide", "esperado": "ia_decide", "nota": "nome próprio (#212)"},
     {"frase": "filho da minha esposa", "tipo": "ia_decide", "esperado": "ia_decide", "nota": "filho ou enteado (#212)"},
