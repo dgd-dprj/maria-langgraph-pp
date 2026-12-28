@@ -70,7 +70,7 @@ async def test_dois_assuntos_perguntam_a_ordem_com_botoes(modelo: Modelo) -> Non
         "opcoes": ["Sim", "Não"],
         "etapa": "ordem",
     }
-    assert r["tokensGastosRodada"] == 18
+    assert r["tokensGastosRodada"] == {"input": 11, "output": 7, "total": 18}
 
 
 @pytest.mark.usefixtures("release")

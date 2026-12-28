@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any, Literal, TypedDict
 
 from maria.orquestrador.fila import AssuntoGuardado, AssuntoPendente, ItemFila
-from maria.shared.tokens_acumulados import CanalTokensGastos
+from maria.shared.tokens_acumulados import CanalTokensGastos, TokensGastos
 
 
 class CandidatoOrquestrador(TypedDict):
@@ -43,8 +43,8 @@ class OrquestradorState(TypedDict, total=False):
     perguntaAtualTexto: Any
     # Tokens gastos com IA NESTA rodada (entre 2 pausas do grafo); não acumula
     # entre rodadas. `classificar` sobrescreve; `prepararPerguntaDesambiguacao`
-    # e `pedirDesambiguacao` somam em cima (issue #34).
-    tokensGastosRodada: int | None
+    # e `pedirDesambiguacao` somam em cima (issues #34, #340).
+    tokensGastosRodada: TokensGastos | None
     # Soma de TODOS os tokens desta conversa do orquestrador (issues #35, #69,
     # #92). A rota repassa como dadosConhecidos.tokensGastos ao fluxo escolhido.
     tokensGastosConversa: CanalTokensGastos
