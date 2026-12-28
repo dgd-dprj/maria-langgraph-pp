@@ -54,7 +54,7 @@ from maria.shared import _js
 from maria.shared.andamento_processo import montar_texto_andamento
 from maria.shared.contexto import contexto_atual
 from maria.shared.logger import logger
-from maria.shared.respostas import resposta_eh_sim
+from maria.shared.respostas import resposta_afirma_ter_processo, resposta_eh_sim
 from maria.shared.types import DadosProcesso
 from maria.subgrafos.cadastro_pessoa.graph import grafo as subgrafo_cadastro_pessoa
 from maria.subgrafos.identificar_assistido.graph import grafo as subgrafo_identificar_assistido
@@ -139,7 +139,8 @@ async def pedir_tem_processo(state: ViolenciaDomesticaState) -> Atualizacao:
     # Quem já sabe o número costuma digitá-lo direto em vez de "sim".
     if numero_processo_formato_valido(resposta):
         return {"temProcesso": True, "numeroProcesso": resposta, "digitouProcessoDireto": True}
-    return {"temProcesso": resposta_eh_sim(resposta), "digitouProcessoDireto": False}
+    # Vale só para esta pergunta: "sim, tenho", "tenho", "claro"... contam como sim (#753).
+    return {"temProcesso": resposta_afirma_ter_processo(resposta), "digitouProcessoDireto": False}
 
 
 def depois_de_tem_processo(state: ViolenciaDomesticaState) -> str:

@@ -53,6 +53,33 @@ async def test_tem_processo_false_pula_direto_pro_rg() -> None:
     assert re.search("RG da pessoa presa", texto(r))
 
 
+async def test_753_sim_tenho_pergunta_o_numero() -> None:
+    # #753: "sim, tenho" conta como sim e a Maria pede o número, em vez de pular para o RG.
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("Sim, tenho")
+    assert re.search("Qual o número do processo", texto(r))
+
+
+async def test_753_numero_digitado_direto_vai_consultar_sem_perguntar() -> None:
+    # #753: quem digita o número no lugar do "sim" não é perguntado de novo; vai direto ao RG (consulta em segundo plano).
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("0000088-95.2026.8.19.0010")
+    assert re.search("RG da pessoa presa", texto(r))
+    assert not re.search("Qual o número do processo", texto(r))
+    assert (await f.estado())["numeroProcesso"] == "0000088-95.2026.8.19.0010"
+    r = await f.responder("11111111111", "Sim", "amigo")
+    assert isinstance(r["dadosProcesso"]["encontrado"], bool)
+
+
+async def test_753_nao_tenho_continua_indo_pro_rg() -> None:
+    f = _fluxo()
+    await f.iniciar()
+    r = await f.responder("não tenho")
+    assert re.search("RG da pessoa presa", texto(r))
+
+
 async def test_resume_com_sim_literal_funciona_igual() -> None:
     # Achado ao vivo de 2026-08-31: a Tykhe repassa "Sim"/"Não" digitados.
     f = _fluxo()

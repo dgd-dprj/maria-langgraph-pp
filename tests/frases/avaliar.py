@@ -38,7 +38,7 @@ from maria.fluxos.pessoa_presa.graph import (
 )
 from maria.shared.cpf import cpf_valido
 from maria.shared.parentesco import PEDEM_PERGUNTA, parentesco_pela_resposta
-from maria.shared.respostas import resposta_eh_sim
+from maria.shared.respostas import resposta_afirma_ter_processo
 from maria.subgrafos.identificar_assistido.graph import depois_de_pedir_cpf
 
 PASTA = Path(__file__).parent
@@ -94,8 +94,11 @@ def _rg(frase: str, contexto: str | None) -> str:
 
 
 def _tem_processo(frase: str, contexto: str | None) -> str:
-    """Pergunta "Você tem o número do processo?": só "sim", "s", "true" e "yes" são sim (`resposta_eh_sim`)."""
-    return "sim" if resposta_eh_sim(frase) else "nao"
+    """Pergunta "Você tem o número do processo?" (#753): o número de 20 dígitos digitado direto e as formas comuns de
+    "tenho" contam como sim, pela mesma regra do nó (`formatar_numero_cnj` e `resposta_afirma_ter_processo`)."""
+    if formatar_numero_cnj(frase) is not None:
+        return "sim"
+    return "sim" if resposta_afirma_ter_processo(frase) else "nao"
 
 
 def _numero_processo(frase: str, contexto: str | None) -> str:
