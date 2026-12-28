@@ -78,6 +78,14 @@ jobs:
       - name: Testes (suíte rápida, sem banco)
         run: uv run pytest -m "not postgres and not integracao"
 
+      - name: Instalar dependências do RAG
+        working-directory: src/rag
+        run: uv sync --frozen
+
+      - name: Testes do RAG (sem banco e sem IA paga)
+        working-directory: src/rag
+        run: uv run pytest
+
       - name: Testes contra Postgres
         env:
           DATABASE_URL: postgresql://maria:maria@localhost:5432/maria

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import os
-import unittest
 from typing import Any
-from unittest.mock import patch
+
+import pytest
 
 from rag.catalogo import CandidatoCatalogo
 from rag.recuperador_catalogo import RecuperadorCatalogo
@@ -60,57 +59,64 @@ def _candidato(identificador: str) -> CandidatoCatalogo:
     return CandidatoCatalogo(identificador, identificador.title(), f"Descrição de {identificador}", (identificador,))
 
 
-class TestRecuperadorCatalogo(unittest.TestCase):
-    def setUp(self) -> None:
-        self.armazenamento = ArmazenamentoFalso()
-        self.embeddings = EmbeddingsFalsos()
-        self.recuperador = RecuperadorCatalogo(self.armazenamento, self.embeddings)  # type: ignore[arg-type]
-
-    def test_indexa_apenas_candidatos_novos_e_sincroniza_ordem(self) -> None:
-        candidatos = [_candidato("bpc"), _candidato("rescisao")]
-        resumo = self.recuperador.indexar(candidatos)
-        self.assertEqual(resumo, {"candidatos": 2, "embeddings_gerados": 2, "já_indexados": 0})
-        self.assertEqual(self.armazenamento.ordens_atualizadas, {"bpc": 0, "rescisao": 1})
-
-        self.embeddings.documentos.clear()
-        resumo = self.recuperador.indexar(candidatos)
-        self.assertEqual(resumo["embeddings_gerados"], 0)
-        self.assertEqual(self.embeddings.documentos, [])
-        self.assertEqual(self.armazenamento.excluidos, {"bpc", "rescisao"})
-
-    def test_atualizacao_parcial_preserva_ordem_dos_ids_existentes(self) -> None:
-        self.recuperador.indexar([_candidato("bpc"), _candidato("rescisao")])
-        self.armazenamento.ordens = {"bpc": 0, "rescisao": 1}
-
-        self.recuperador.indexar([_candidato("rescisao"), _candidato("novo")], sincronizar_completo=False)
-
-        self.assertEqual(self.armazenamento.ordens_atualizadas, {"rescisao": 1, "novo": 2})
-        self.assertEqual(self.armazenamento.excluidos, {"bpc", "rescisao"})
-
-    def test_busca_hibrida_usa_rrf_e_desempata_na_ordem_do_catalogo(self) -> None:
-        self.armazenamento.vetoriais = [{"id": "bpc"}, {"id": "rescisao"}]
-        self.armazenamento.lexicais = [{"id": "rescisao"}, {"id": "bpc"}]
-        self.armazenamento.ordens = {"bpc": 0, "rescisao": 1}
-
-        resultado = self.recuperador.buscar("Quero saber do BPC", busca_hibrida=True)
-
-        self.assertEqual(resultado["estrategia"], "hibrida_rrf")
-        self.assertEqual([item["id"] for item in resultado["resultados"]], ["bpc", "rescisao"])
-        self.assertEqual(resultado["resultados"][0]["rank_semantico"], 1)
-        self.assertEqual(resultado["resultados"][0]["rank_lexical"], 2)
-        self.assertAlmostEqual(resultado["resultados"][0]["score_rrf"], 1 / 61 + 1 / 62)
-
-    def test_interruptor_ambiente_so_ativa_com_string_true_exata(self) -> None:
-        self.armazenamento.vetoriais = [{"id": "bpc"}]
-        self.armazenamento.lexicais = [{"id": "bpc"}]
-        with patch.dict(os.environ, {"ORQUESTRADOR_BUSCA_HIBRIDA": "True"}):
-            resultado = self.recuperador.buscar("BPC")
-        self.assertEqual(resultado["estrategia"], "semantica")
-
-    def test_limite_nao_passa_de_quinze(self) -> None:
-        with self.assertRaises(ValueError):
-            self.recuperador.buscar("consulta", limite=16)
+def _criar_recuperador() -> tuple[RecuperadorCatalogo, ArmazenamentoFalso, EmbeddingsFalsos]:
+    armazenamento = ArmazenamentoFalso()
+    embeddings = EmbeddingsFalsos()
+    recuperador = RecuperadorCatalogo(armazenamento, embeddings)  # type: ignore[arg-type]
+    return recuperador, armazenamento, embeddings
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_indexa_apenas_candidatos_novos_e_sincroniza_ordem() -> None:
+    recuperador, armazenamento, embeddings = _criar_recuperador()
+    candidatos = [_candidato("bpc"), _candidato("rescisao")]
+    resumo = recuperador.indexar(candidatos)
+    assert resumo == {"candidatos": 2, "embeddings_gerados": 2, "já_indexados": 0}
+    assert armazenamento.ordens_atualizadas == {"bpc": 0, "rescisao": 1}
+
+    embeddings.documentos.clear()
+    resumo = recuperador.indexar(candidatos)
+    assert resumo["embeddings_gerados"] == 0
+    assert embeddings.documentos == []
+    assert armazenamento.excluidos == {"bpc", "rescisao"}
+
+
+def test_atualizacao_parcial_preserva_ordem_dos_ids_existentes() -> None:
+    recuperador, armazenamento, _ = _criar_recuperador()
+    recuperador.indexar([_candidato("bpc"), _candidato("rescisao")])
+    armazenamento.ordens = {"bpc": 0, "rescisao": 1}
+
+    recuperador.indexar([_candidato("rescisao"), _candidato("novo")], sincronizar_completo=False)
+
+    assert armazenamento.ordens_atualizadas == {"rescisao": 1, "novo": 2}
+    assert armazenamento.excluidos == {"bpc", "rescisao"}
+
+
+def test_busca_hibrida_usa_rrf_e_desempata_na_ordem_do_catalogo() -> None:
+    recuperador, armazenamento, _ = _criar_recuperador()
+    armazenamento.vetoriais = [{"id": "bpc"}, {"id": "rescisao"}]
+    armazenamento.lexicais = [{"id": "rescisao"}, {"id": "bpc"}]
+    armazenamento.ordens = {"bpc": 0, "rescisao": 1}
+
+    resultado = recuperador.buscar("Quero saber do BPC", busca_hibrida=True)
+
+    assert resultado["estrategia"] == "hibrida_rrf"
+    assert [item["id"] for item in resultado["resultados"]] == ["bpc", "rescisao"]
+    assert resultado["resultados"][0]["rank_semantico"] == 1
+    assert resultado["resultados"][0]["rank_lexical"] == 2
+    assert resultado["resultados"][0]["score_rrf"] == pytest.approx(1 / 61 + 1 / 62)
+
+
+def test_interruptor_ambiente_so_ativa_com_string_true_exata(monkeypatch: pytest.MonkeyPatch) -> None:
+    recuperador, armazenamento, _ = _criar_recuperador()
+    armazenamento.vetoriais = [{"id": "bpc"}]
+    armazenamento.lexicais = [{"id": "bpc"}]
+    monkeypatch.setenv("ORQUESTRADOR_BUSCA_HIBRIDA", "True")
+
+    resultado = recuperador.buscar("BPC")
+    assert resultado["estrategia"] == "semantica"
+
+
+def test_limite_nao_passa_de_quinze() -> None:
+    recuperador, _, _ = _criar_recuperador()
+    with pytest.raises(ValueError):
+        recuperador.buscar("consulta", limite=16)

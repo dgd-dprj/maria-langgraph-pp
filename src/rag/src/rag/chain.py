@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, Literal
 
@@ -17,6 +18,8 @@ from .prompt import (
 )
 from .retriever import RecuperadorVerde, criar_documento_de_mensagem
 from .settings import carregar_configuracoes
+
+logger = logging.getLogger(__name__)
 
 ModoRag = Literal["verde", "duvidas"]
 ModoEntrada = Literal["auto", "verde", "duvidas"]
@@ -263,7 +266,19 @@ class ExplicadorVerde:
             contexto=contexto,
             resposta=resposta_proposta.strip(),
         )
-        resposta = self.modelo.invoke(prompt)
+        try:
+            resposta = self.modelo.invoke(prompt)
+        except Exception as erro:
+            logger.warning("Falha no agente conferidor; aplicando recusa padrão: %s", erro)
+            return {
+                "aprovada": False,
+                "veredito": "RECUSAR",
+                "avaliacao": "",
+                "erro": str(erro),
+                "tokens_entrada": 0,
+                "tokens_saida": 0,
+                "tempo_s": round(time.perf_counter() - inicio, 4),
+            }
         texto_conferencia, tokens_entrada, tokens_saida = _extrair_texto_e_tokens(resposta)
         aprovada = _interpretar_veredito_conferencia(texto_conferencia)
         return {
@@ -369,7 +384,7 @@ class ExplicadorVerde:
             acao = "recusou"
             respondeu = False
             recusou = True
-            motivo_recusa = "agente_conferidor"
+            motivo_recusa = "erro_agente_conferidor" if dados_a2.get("erro") else "agente_conferidor"
 
         tempo_total = round(time.perf_counter() - inicio, 4)
         return {

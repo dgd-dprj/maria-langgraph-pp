@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import importlib
 import json
+import logging
 import re
 import struct
 import subprocess
@@ -24,6 +25,8 @@ from typing import Any
 from .base import Documento
 from .progresso import CallbackProgresso, ProgressoIngest
 
+logger = logging.getLogger(__name__)
+
 _METODOS = frozenset({"get", "post", "put", "patch", "delete", "options", "head"})
 _PASTA_DOCUMENTOS = Path(__file__).resolve().parents[2] / "documentos"
 _TAMANHO_FRAGMENTO = 1_200
@@ -34,7 +37,7 @@ _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
 _TELEFONE_BR = re.compile(r"(?<!\d)(?:\+?55[ -]?)?\(?\d{2}\)?[ -]?9?\d{4}[ -]?\d{4}(?!\d)")
 
 EXTENSOES_IMAGEM = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"})
-EXTENSOES_EXCEL = frozenset({".xlsx", ".xls", ".csv"})
+EXTENSOES_EXCEL = frozenset({".xlsx", ".csv"})
 EXTENSOES_PDF = frozenset({".pdf"})
 EXTENSOES_DOCX = frozenset({".docx"})
 EXTENSOES_SWAGGER = frozenset({".json", ".html", ".htm"})
@@ -393,7 +396,7 @@ def _extrair_xml_docx(raiz: ET.Element) -> list[str]:
     return linhas
 
 
-def documentos_de_docx(caminho: str | Path) -> list[Documento]:
+def documentos_de_docx(caminho: str | Path, identificador_relativo: str | None = None) -> list[Documento]:
     """Extrai parágrafos e tabelas de arquivos Word (.docx)."""
     arquivo = Path(caminho)
     linhas: list[str] = []
@@ -426,9 +429,10 @@ def documentos_de_docx(caminho: str | Path) -> list[Documento]:
     if not conteudo:
         raise ValueError(f"Não encontrei texto no arquivo DOCX: {arquivo}")
 
+    base_id = identificador_relativo or arquivo.name
     return [
         Documento(
-            id=_slug(arquivo.name),
+            id=_slug(base_id),
             conteudo=conteudo,
             fonte=arquivo.name,
             assunto=arquivo.stem,
@@ -548,8 +552,8 @@ def _ler_xlsx_xml(arquivo: Path) -> list[tuple[str, list[list[str]]]]:
         return resultado
 
 
-def documentos_de_excel(caminho: str | Path) -> list[Documento]:
-    """Extrai dados tabulares de arquivos Excel (.xlsx, .xls) e CSV (.csv)."""
+def documentos_de_excel(caminho: str | Path, identificador_relativo: str | None = None) -> list[Documento]:
+    """Extrai dados tabulares de arquivos Excel (.xlsx) e CSV (.csv)."""
     arquivo = Path(caminho)
     extensao = arquivo.suffix.lower()
     abas: list[tuple[str, list[list[str]]]] = []
@@ -575,24 +579,16 @@ def documentos_de_excel(caminho: str | Path) -> list[Documento]:
                     abas.append((str(nome_aba), linhas_ws))
             except Exception as erro:
                 raise ValueError(f"Arquivo XLSX inválido ou corrompido: {arquivo}") from erro
-    elif extensao == ".xls":
-        try:
-            xlrd = importlib.import_module("xlrd")
-            livro = xlrd.open_workbook(str(arquivo))
-            for aba in livro.sheets():
-                linhas_xls = [[_texto(aba.cell_value(r, c)) for c in range(aba.ncols)] for r in range(aba.nrows)]
-                abas.append((str(aba.name), linhas_xls))
-        except ModuleNotFoundError as erro:
-            raise ValueError(f"Para ler arquivos .xls legados ({arquivo.name}), converta para .xlsx ou instale 'xlrd'.") from erro
     else:
         raise ValueError(f"Extensão de planilha não suportada: {arquivo}")
 
+    base_id = identificador_relativo or arquivo.name
     documentos: list[Documento] = []
     for nome_aba, linhas in abas:
         formatado = _sanitizar_texto(_formatar_linhas_planilha(nome_aba, linhas).strip())
         if not formatado:
             continue
-        id_doc = _slug(f"{arquivo.name}-{nome_aba}") if len(abas) > 1 else _slug(arquivo.name)
+        id_doc = _slug(f"{base_id}-{nome_aba}") if len(abas) > 1 else _slug(base_id)
         documentos.append(
             Documento(
                 id=id_doc,
@@ -807,7 +803,7 @@ def _extrair_texto_pdf_nativo(dados_pdf: bytes) -> str:
     return "\n".join(linha for linha in linhas_totais if linha)
 
 
-def documentos_de_pdf(caminho: str | Path) -> list[Documento]:
+def documentos_de_pdf(caminho: str | Path, identificador_relativo: str | None = None) -> list[Documento]:
     """Extrai o texto de arquivos PDF (.pdf) usando pypdf ou parser nativo de streams."""
     arquivo = Path(caminho)
     textos_paginas: list[str] = []
@@ -841,9 +837,10 @@ def documentos_de_pdf(caminho: str | Path) -> list[Documento]:
     if not conteudo:
         raise ValueError(f"Não encontrei texto extraível no PDF: {arquivo}")
 
+    base_id = identificador_relativo or arquivo.name
     return [
         Documento(
-            id=_slug(arquivo.name),
+            id=_slug(base_id),
             conteudo=conteudo,
             fonte=arquivo.name,
             assunto=arquivo.stem,
@@ -991,7 +988,7 @@ def _extrair_texto_ocr_local(arquivo: Path) -> str:
     return ""
 
 
-def documentos_de_imagem(caminho: str | Path) -> list[Documento]:
+def documentos_de_imagem(caminho: str | Path, identificador_relativo: str | None = None) -> list[Documento]:
     """Extrai texto de imagens (.png, .jpg, .jpeg, .webp, .bmp, .gif, .tif, .tiff) via OCR local gratuito ou metadados."""
     arquivo = Path(caminho)
     if not arquivo.exists():
@@ -1010,9 +1007,10 @@ def documentos_de_imagem(caminho: str | Path) -> list[Documento]:
     if not conteudo:
         raise ValueError(f"Não foi possível extrair texto da imagem: {arquivo}")
 
+    base_id = identificador_relativo or arquivo.name
     return [
         Documento(
-            id=_slug(arquivo.name),
+            id=_slug(base_id),
             conteudo=conteudo,
             fonte=arquivo.name,
             assunto=arquivo.stem,
@@ -1020,10 +1018,11 @@ def documentos_de_imagem(caminho: str | Path) -> list[Documento]:
     ]
 
 
-def carregar_documento_arquivo(caminho: str | Path) -> list[Documento]:
+def carregar_documento_arquivo(caminho: str | Path, identificador_relativo: str | None = None) -> list[Documento]:
     """Carrega um único arquivo suportado de acordo com sua extensão."""
     arquivo = Path(caminho)
     extensao = arquivo.suffix.lower()
+    base_id = identificador_relativo or arquivo.name
 
     if extensao == ".json":
         especificacao = json.loads(arquivo.read_text(encoding="utf-8"))
@@ -1032,18 +1031,18 @@ def carregar_documento_arquivo(caminho: str | Path) -> list[Documento]:
         conteudo_json = _sanitizar_texto(_texto(especificacao).strip())
         if not conteudo_json:
             raise ValueError(f"Arquivo JSON vazio: {arquivo}")
-        return [Documento(id=_slug(arquivo.name), conteudo=conteudo_json, fonte=arquivo.name, assunto=arquivo.stem)]
+        return [Documento(id=_slug(base_id), conteudo=conteudo_json, fonte=arquivo.name, assunto=arquivo.stem)]
 
     if extensao in (".html", ".htm"):
         return documentos_de_html(arquivo)
     if extensao in EXTENSOES_PDF:
-        return documentos_de_pdf(arquivo)
+        return documentos_de_pdf(arquivo, identificador_relativo=identificador_relativo)
     if extensao in EXTENSOES_DOCX:
-        return documentos_de_docx(arquivo)
+        return documentos_de_docx(arquivo, identificador_relativo=identificador_relativo)
     if extensao in EXTENSOES_EXCEL:
-        return documentos_de_excel(arquivo)
+        return documentos_de_excel(arquivo, identificador_relativo=identificador_relativo)
     if extensao in EXTENSOES_IMAGEM:
-        return documentos_de_imagem(arquivo)
+        return documentos_de_imagem(arquivo, identificador_relativo=identificador_relativo)
 
     raise ValueError(f"Extensão de arquivo não suportada para ingestão RAG: {arquivo.suffix}")
 
@@ -1160,36 +1159,52 @@ def carregar_documentos(
         )
 
     for idx, arquivo in enumerate(arquivos_alvo, 1):
+        caminho_relativo = arquivo.relative_to(diretorio).as_posix()
         if callback_progresso:
             eh_imagem = arquivo.suffix.lower() in EXTENSOES_IMAGEM
             acao = "Processando OCR em" if eh_imagem else "Carregando"
             callback_progresso(
                 ProgressoIngest(
                     etapa="carregamento",
-                    mensagem=f"[{idx}/{total_arquivos}] {acao} {arquivo.name}...",
+                    mensagem=f"[{idx}/{total_arquivos}] {acao} {caminho_relativo}...",
                     atual=idx - 1,
                     total=total_arquivos,
-                    arquivo_atual=arquivo.name,
+                    arquivo_atual=caminho_relativo,
                 )
             )
 
-        if arquivo.name in ("swagger.json", "openapi.json"):
-            especificacao = json.loads(arquivo.read_text(encoding="utf-8"))
-            if not isinstance(especificacao, dict):
-                raise ValueError("O arquivo OpenAPI precisa conter um objeto JSON.")
-            docs = documentos_de_openapi(especificacao, fonte=arquivo.name)
-        else:
-            docs = carregar_documento_arquivo(arquivo)
+        try:
+            if arquivo.name in ("swagger.json", "openapi.json"):
+                especificacao = json.loads(arquivo.read_text(encoding="utf-8"))
+                if not isinstance(especificacao, dict):
+                    raise ValueError("O arquivo OpenAPI precisa conter um objeto JSON.")
+                docs = documentos_de_openapi(especificacao, fonte=arquivo.name)
+            else:
+                docs = carregar_documento_arquivo(arquivo, identificador_relativo=caminho_relativo)
+        except Exception as erro:
+            logger.warning("Arquivo pulado na ingestão (%s): %s", caminho_relativo, erro)
+            if callback_progresso:
+                callback_progresso(
+                    ProgressoIngest(
+                        etapa="carregamento",
+                        mensagem=f"[{idx}/{total_arquivos}] {caminho_relativo} pulado por erro: {erro}",
+                        atual=idx,
+                        total=total_arquivos,
+                        arquivo_atual=caminho_relativo,
+                        detalhes={"arquivo_pulado": caminho_relativo, "erro": str(erro)},
+                    )
+                )
+            continue
 
         documentos.extend(docs)
         if callback_progresso:
             callback_progresso(
                 ProgressoIngest(
                     etapa="carregamento",
-                    mensagem=f"[{idx}/{total_arquivos}] {arquivo.name} processado ({len(docs)} documento(s) bruto(s)).",
+                    mensagem=f"[{idx}/{total_arquivos}] {caminho_relativo} processado ({len(docs)} documento(s) bruto(s)).",
                     atual=idx,
                     total=total_arquivos,
-                    arquivo_atual=arquivo.name,
+                    arquivo_atual=caminho_relativo,
                     detalhes={"documentos_brutos_extraidos": len(docs)},
                 )
             )
