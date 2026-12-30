@@ -10,7 +10,7 @@ from itertools import count
 
 import httpx
 
-from maria.fluxos import ID_VIOLENCIA_DOMESTICA
+from maria.fluxos import ID_PESSOA_PRESA, ID_VIOLENCIA_DOMESTICA
 
 BASE = "/atendimentos"
 FLOW_ID = ID_VIOLENCIA_DOMESTICA
@@ -116,3 +116,37 @@ async def test_409_enriquecido_com_metadados_dados_coletados_e_flow_id(cliente: 
     assert corpo["status"] == "handoff_humano"
     assert corpo["dadosColetados"]["cpf"] == "11111111111", "não pode perder o cpf já coletado"
     assert isinstance(corpo["metadados"], dict)
+
+
+async def _pessoa_presa_ate_o_parentesco(
+    cliente: httpx.AsyncClient, auth: dict[str, str], chat_id: str, parentesco: object
+) -> dict[str, object]:
+    """#764: abre a pessoa presa por `POST /atendimentos` com o parentesco já em `dadosConhecidos`, confirma o nome e
+    devolve a resposta seguinte (a pergunta do parentesco, ou o fim, se a pergunta foi pulada)."""
+    criado = await cliente.post(
+        BASE,
+        json={
+            "chatId": chat_id,
+            "flowId": ID_PESSOA_PRESA,
+            "dadosConhecidos": {"temProcesso": False, "rg": "11111111111", "parentesco": parentesco},
+        },
+        headers=auth,
+    )
+    assert criado.status_code == 200
+    assert re.search("Confirma que a pessoa presa é", criado.json()["resposta"]), "temProcesso e rg já vieram"
+    r = await cliente.post(f"{BASE}/respostas", json={"chatId": chat_id, "resposta": "Sim"}, headers=auth)
+    corpo: dict[str, object] = r.json()
+    return corpo
+
+
+async def test_764_parentesco_fora_da_lista_da_tykhe_faz_a_maria_perguntar(cliente: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    corpo = await _pessoa_presa_ate_o_parentesco(cliente, auth, novo_chat_id(), "Primo de segundo grau")
+    assert corpo["status"] == "em_andamento"
+    assert re.search("parentesco", str(corpo["resposta"])), "a Maria pergunta, em vez de pular e voltar sem conferência"
+    assert isinstance(corpo["metadados"], dict) and corpo["metadados"].get("parentesco") is None
+
+
+async def test_764_parentesco_valido_da_tykhe_pula_a_pergunta(cliente: httpx.AsyncClient, auth: dict[str, str]) -> None:
+    corpo = await _pessoa_presa_ate_o_parentesco(cliente, auth, novo_chat_id(), "Tio(a)")
+    assert not re.search("parentesco", str(corpo["resposta"])), "o que a Maria repassa continua pulando a pergunta"
+    assert isinstance(corpo["metadados"], dict) and corpo["metadados"]["parentesco"] == "Tio(a)"

@@ -153,6 +153,31 @@ async def test_identifica_pessoa_presa_cria_atendimento_com_flow_id(
     assert get.json()["resposta"] == corpo["resposta"]
 
 
+async def test_764_parentesco_fora_da_lista_pela_entrada_do_orquestrador_faz_perguntar(
+    cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # #764: o parentesco que a Tykhe manda em `dadosConhecidos` também passa pela conferência quando a entrada é o
+    # orquestrador. "Primo de segundo grau" (fora da lista) é retirado e a Maria pergunta, em vez de voltar sem conferência.
+    monkeypatch.setenv("MOCK_CLASSIFICACAO_FLOWID", ID_PESSOA_PRESA)
+    chat_id = novo_chat_id()
+    criado = await cliente.post(
+        BASE,
+        json={
+            "chatId": chat_id,
+            "mensagem": "preciso de ajuda sobre uma pessoa que foi presa",
+            "dadosConhecidos": {"temProcesso": False, "rg": "11111111111", "parentesco": "Primo de segundo grau"},
+        },
+        headers=auth,
+    )
+    corpo = criado.json()
+    assert corpo["flowId"] == ID_PESSOA_PRESA
+    assert re.search("Confirma que a pessoa presa é", corpo["resposta"]), "temProcesso e rg já vieram em dadosConhecidos"
+    r = await cliente.post("/atendimentos/respostas", json={"chatId": chat_id, "resposta": "Sim"}, headers=auth)
+    c2 = r.json()
+    assert c2["status"] == "em_andamento"
+    assert re.search("parentesco", c2["resposta"]), "a conferência vale também pela entrada do orquestrador"
+
+
 async def test_chat_id_de_outro_flow_id_409(cliente: httpx.AsyncClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
     chat_id = novo_chat_id()
     await cliente.post("/atendimentos", json={"chatId": chat_id, "flowId": ID_PESSOA_PRESA}, headers=auth)

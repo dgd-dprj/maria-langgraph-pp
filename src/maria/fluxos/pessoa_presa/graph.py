@@ -383,15 +383,19 @@ def texto_confirma_nome(state: PessoaPresaState) -> str:
     return f"Confirma que a pessoa presa é {_js.texto_template(nome)}?"
 
 
-def _parentesco_da_extracao(valor: Any) -> tuple[str | None, str | None]:
+def _parentesco_da_extracao(valor: Any, *, permitir_outro: bool = False) -> tuple[str | None, str | None]:
     """O parentesco que a extração devolveu, pelas regras da pergunta do parentesco (#212): o valor da lista, ou o que as
-    palavras reconhecem ("esposa" vira "Esposo(a)"). Devolve o valor e, quando não passa, o motivo."""
+    palavras reconhecem ("esposa" vira "Esposo(a)"). Devolve o valor e, quando não passa, o motivo.
+
+    `permitir_outro` (#764): quando o valor vem da Tykhe em `dadosConhecidos`, "Outro" é um valor que a própria Maria pode
+    ter mandado em `assuntosPendentes`, então vale (decisão D1 da Nicole, 2026-12-28). Na extração livre da IA (o padrão)
+    "Outro" quer dizer "não soube", e a Maria pergunta."""
     if not isinstance(valor, str):
         return None, "tipo_errado"
     # "Outro" escrito pela IA quer dizer que ela não soube: a Maria pergunta. "Vizinho" ou "namorada", que as palavras
-    # leem como "Outro", valem, como na pergunta do parentesco.
+    # leem como "Outro", valem, como na pergunta do parentesco. Da Tykhe (#764), "Outro" é um valor da própria Maria.
     if valor.strip() == "Outro":
-        return None, "fora_da_lista"
+        return ("Outro", None) if permitir_outro else (None, "fora_da_lista")
     if valor.strip() in PARENTESCOS_PERMITIDOS:
         return valor.strip(), None
     # "meu filho" pede a pergunta curta (mãe ou pai), que é a própria pergunta do parentesco: não pula.
@@ -436,6 +440,29 @@ def conferir_extracao(extraido: Mapping[str, Any]) -> Atualizacao:
             continue
         atualizacao[campo] = valor
     return atualizacao
+
+
+def conferir_parentesco_conhecido(dados: Any, log: Any, origem: str) -> Any:
+    """#764: o `parentesco` de `dadosConhecidos` (Tykhe) passa pela regra do #759 antes de virar estado do fluxo.
+
+    O que a Maria repassou em `assuntosPendentes` (#442) está na lista e continua pulando a pergunta; "esposa", "amigo" etc.
+    são lidos pelas palavras e também pulam; "Outro" vale (D1). O que não passa (fora da lista, tipo errado, `null` — D2)
+    é retirado, e a Maria pergunta, como faria sem o dado. Sem a conferência aqui, o `if "parentesco" in state` dos nós
+    pularia a pergunta e o valor sairia em `metadados.parentesco`. O log leva só o motivo, nunca o valor.
+
+    `log` é o logger da requisição (`LogRequisicao`); só o `warn` é usado. O que não é dicionário volta igual."""
+    if not isinstance(dados, dict) or "parentesco" not in dados:
+        return dados
+    valor, descarte = _parentesco_da_extracao(dados["parentesco"], permitir_outro=True)
+    if descarte is None:
+        return {**dados, "parentesco": valor}
+    log.warn(
+        "dadosConhecidos.parentesco fora do contrato: retirado, a Maria pergunta",
+        evento="parentesco_conhecido_descartado",
+        motivo=descarte,  # "fora_da_lista" ou "tipo_errado", nunca o valor
+        origem=origem,
+    )
+    return {campo: v for campo, v in dados.items() if campo != "parentesco"}
 
 
 async def preparar_pergunta_livre(state: PessoaPresaState) -> Atualizacao:

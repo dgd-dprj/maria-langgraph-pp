@@ -515,6 +515,48 @@ async def test_759_parentesco_reconhecido_pula_a_pergunta(
     assert _descartes(capsys.readouterr().out) == []
 
 
+class _LogFalso:
+    """Captura os `warn` do `conferir_parentesco_conhecido` (#764), no lugar do `LogRequisicao`."""
+
+    def __init__(self) -> None:
+        self.avisos: list[dict[str, Any]] = []
+
+    def warn(self, mensagem: str, **kw: Any) -> None:
+        self.avisos.append({"mensagem": mensagem, **kw})
+
+
+# "Outro" vindo da Tykhe vale (D1), ao contrário do "Outro" da IA; "esposa" é lido pelas palavras.
+@pytest.mark.parametrize(("enviado", "esperado"), [("Tio(a)", "Tio(a)"), ("esposa", "Esposo(a)"), ("Outro", "Outro")])
+def test_764_parentesco_valido_da_tykhe_pula_a_pergunta(enviado: Any, esperado: str) -> None:
+    log = _LogFalso()
+    dados = pessoa_presa.conferir_parentesco_conhecido({"parentesco": enviado, "rg": "x"}, log, "atendimentos")
+    assert dados["parentesco"] == esperado, "continua no estado: o nó pula a pergunta"
+    assert dados["rg"] == "x", "os outros campos ficam"
+    assert log.avisos == []
+
+
+# "" e fora da lista: "fora_da_lista"; `null` (D2) e tipo errado: "tipo_errado". Todos fazem a Maria perguntar.
+@pytest.mark.parametrize(
+    ("enviado", "motivo"),
+    [("Primo de segundo grau", "fora_da_lista"), ("", "fora_da_lista"), (None, "tipo_errado"), (123, "tipo_errado")],
+)
+def test_764_parentesco_invalido_da_tykhe_e_retirado_e_logado(enviado: Any, motivo: str) -> None:
+    log = _LogFalso()
+    dados = pessoa_presa.conferir_parentesco_conhecido({"parentesco": enviado, "rg": "x"}, log, "orquestrador")
+    assert "parentesco" not in dados, "retirado: sem a chave, o nó faz a pergunta"
+    assert dados["rg"] == "x", "só o parentesco sai"
+    [aviso] = log.avisos
+    assert (aviso["evento"], aviso["motivo"], aviso["origem"]) == ("parentesco_conhecido_descartado", motivo, "orquestrador")
+    linha = json.dumps(aviso, ensure_ascii=False, default=str)
+    assert "segundo grau" not in linha and "123" not in linha, "o log leva só o motivo, nunca o valor"
+
+
+def test_764_sem_parentesco_nao_mexe_nos_dados() -> None:
+    log = _LogFalso()
+    dados = pessoa_presa.conferir_parentesco_conhecido({"rg": "x"}, log, "atendimentos")
+    assert dados == {"rg": "x"} and log.avisos == []
+
+
 @pytest.mark.parametrize("tem_processo", ["false", "true", None, 0, "não"])
 async def test_759_tem_processo_que_nao_e_booleano_faz_a_maria_perguntar(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tem_processo: Any

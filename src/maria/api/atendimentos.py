@@ -25,7 +25,7 @@ from maria.api.conversa import registrando_conversa
 from maria.api.dados_conhecidos import sem_campos_internos
 from maria.api.pipeline import Contexto, LogRequisicao, Resposta, Rota
 from maria.fluxos import ID_PESSOA_PRESA, ID_VIOLENCIA_DOMESTICA, FluxoConfig, buscar_fluxo, fluxo_em_teste_liga
-from maria.fluxos.pessoa_presa.graph import campos_de_log_do_fim
+from maria.fluxos.pessoa_presa.graph import campos_de_log_do_fim, conferir_parentesco_conhecido
 from maria.orquestrador.fila import (
     AssuntoPendente,
     com_dados_do_fim,
@@ -240,6 +240,11 @@ async def _criar_ou_retomar(
 
     log.info("atendimento criado", fluxoId=fluxo_id, chatId=chat_id, evento="atendimento_criado")
     dados = {k: v for k, v in (dados_conhecidos if isinstance(dados_conhecidos, dict) else {}).items() if k != "viaOrquestrador"}
+    # #764: o `parentesco` que a Tykhe manda em `dadosConhecidos` passa pela regra do #759 antes de virar estado. Aqui, no
+    # ponto por onde as duas entradas passam (POST /atendimentos e orquestrador, já com os dados mesclados), um valor fora
+    # do contrato é retirado e a Maria pergunta, em vez de pular a pergunta e voltar à Tykhe sem conferência.
+    if fluxo_id == ID_PESSOA_PRESA:
+        dados = conferir_parentesco_conhecido(dados, log, "orquestrador" if via_orquestrador else "atendimentos")
     resultado: dict[str, Any] = await grafo.ainvoke({**dados, "viaOrquestrador": via_orquestrador}, config)
 
     interrupt = extrair_interrupt(resultado)
