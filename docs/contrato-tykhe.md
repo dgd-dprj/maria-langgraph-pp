@@ -74,6 +74,7 @@ Um fluxo em teste (`em_teste=True`, #324) só aparece no release (`MARIA_AMBIENT
   5. **Guarda o que a pessoa já disse (issue #442).**
      - Cada item de um fluxo da Maria pode trazer `dadosConhecidos`: o que o trecho daquele assunto já diz (por exemplo, `parentesco: "Tio(a)"` para "meu sobrinho foi preso") e, na resposta final do 1º assunto, o `cpf` informado nele.
      - **Ao abrir o próximo assunto, a Tykhe repassa esse objeto em `dadosConhecidos`** (`POST /atendimentos` com o `flowId` do item e um `chatId` novo), e o fluxo não pergunta de novo o que já sabe.
+     - **O `parentesco` passa pela conferência da pessoa presa (issue #764).** O que a Maria repassou (um valor da lista, como `"Tio(a)"`) pula a pergunta, como antes; uma forma comum (`"esposa"`, `"amigo"`) é lida pelas palavras e também pula; `"Outro"` vale e pula (é um valor que a própria Maria manda). O que não é da lista nem é reconhecido (`"Primo de segundo grau"`, texto vazio, `null`, número) é **retirado, e a Maria pergunta o parentesco**, em vez de pular a pergunta e devolver o valor sem conferência. O log registra só o motivo do descarte, nunca o valor.
      - Nunca vai o texto do relato.
   6. **Os `dadosConhecidos` da 1ª chamada ficam guardados (issue #442).** A resposta à pergunta da ordem ou à desambiguação pode voltar só com `{ chatId, resposta }`: o fluxo aberto depois usa os dados da 1ª chamada. Se a Tykhe mandar de novo, valem os dela. Isso vale também na produção, para a desambiguação.
 
