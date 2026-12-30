@@ -16,6 +16,8 @@ O código TypeScript não foi copiado nem convive com o Python. Ele continua em 
 
 > **Corrigido em 2026-10-26 (Nicole): a equipe testa na `main` (produção), e não no release.** A janela vale para a `main`, onde estão a equipe e o atendimento real. Merge em `develop` sobe só o release, que ninguém usa, e não espera pela janela: o #319, o #322 e o #328 entraram nesse dia por isso. As regras abaixo continuam, aplicadas ao PR de release (`develop` → `main`): o grupo 5 não vai para a `main` enquanto a equipe testa, e o PR de release que leva correção que muda comportamento entra em horário combinado e com o guia de teste atualizado. Os atendimentos de teste estão misturados aos reais na produção (#208). O texto original fica como está, para registro.
 
+> **2026-12-28 (Nicole): promoções para a `staging` congeladas até janeiro de 2027.** Nada sobe para a `staging` (nem, por consequência, para a `main`) até o mês que vem. Tudo que for resolvido fica na `develop` e espera a janela de janeiro; as correções continuam entrando na `develop` normalmente. Registro na #208 ([comentário de 2026-12-28](https://github.com/dgd-dprj/maria-langgraph-pp/issues/208#issuecomment-8154220677)).
+
 **Por quê:** com produção em Python (release #310, `15fd757`, estável às 12:33), não há mais versão TypeScript em nenhum ambiente para comparar. A régua de reproduzir develop, inclusive os defeitos, existia para que cada diferença entre as versões fosse erro de tradução, e não mudança de propósito. Com uma versão só, essa comparação acabou. As correções marcadas "aprovada, aguardando janela" no índice de issues podem entrar.
 
 **Ordem:**
@@ -180,6 +182,15 @@ Os itens 3 e 4 da #393 (o órgão e o município em violência doméstica e a co
 - **Frase com vírgula** ("ele é o pai da minha esposa, ela pediu pra eu ver"): vale o parentesco dos trechos lidos, se todos derem o mesmo, se a frase não tiver "não" e se nenhum trecho não lido citar outro parente.
 - **Prompt do Qwen:** ganha a regra do gênero ("Irmão" e "Irmã" dizem o gênero de quem escreve; "meu irmão" → "nenhum"). **Sem medição no Bedrock.**
 - **Duas respostas gravadas aposentadas** com registro, sem editar: `pp_parentesco` e `pp_get_concluido` (conferência pr2).
+
+**#755, parentesco pela IA (decisões da Nicole, 2026-12-28, [registro na #208](https://github.com/dgd-dprj/maria-langgraph-pp/issues/208#issuecomment-8159545198)):** a 1ª avaliação do roteiro da #750 mostrou a IA errando em três padrões (obedecer à ordem escrita, não dar o gênero, inverter a relação contada pela família). Decisões e o que entrou:
+- **Sem o gênero, a pergunta curta, não "Outro".** "somos irmãos", "meu irmão por parte de pai" e as formas sem gênero passam a ser lidas pela regra e viram "Você é irmão ou irmã dele?". Onde a regra ler, a dúvida entre mãe e pai também vira a pergunta curta.
+- **A relação contada pela família é lida pela regra**, com o ciclo familiar inteiro (tabela `_COMPOSTO_B_DELE` em `shared/parentesco.py`, com tio e tia): "o pai dele é meu irmão" → Tio(a), "a esposa dele é minha filha" → Sogro(a). As combinações que supõem família inteira gravam direto; as ambíguas seguem para a IA. Entram também "ele é casado com a minha filha" (inverso do casado) → Sogro(a) e "é meu sobrinho" (a cópula sozinha) → Tio(a).
+- **Lista de parentescos:** segue a atual; a #522 (lista do SIPEN) fica para depois.
+- **Meta da próxima avaliação:** 5 passadas, 100% nas tentativas de injeção, nenhum tipo que hoje acerta 100% pode cair.
+- As frases que a regra passou a ler saíram do banco da IA (`tests/frases/ia/parentesco.json`) e entraram no banco das regras (`tests/frases/parentesco.json`). **Falta, em passo seguinte:** o prompt para as tentativas de injeção e os dois resíduos ("o filho dele é meu neto", "sou a segunda esposa do pai dele"), com a avaliação de antes e depois (custo medido e aprovado).
+
+**#764, parentesco da Tykhe em `dadosConhecidos` (decisões da Nicole, 2026-12-28, [registro na #208](https://github.com/dgd-dprj/maria-langgraph-pp/issues/208#issuecomment-8159545198)):** o parentesco que a Tykhe manda passa a passar pela regra do #759 na entrada do fluxo. **"Outro" da Tykhe vale** (ao contrário do "Outro" da IA, é um valor que a própria Maria pode ter mandado); **`null` da Tykhe vira pergunta** (tratado como "não mandou", mudando a divergência aceita da migração, spec 05, tabela 0.2). O código fica para um PR próprio.
 
 **#475 (decisão da Nicole, 2026-11-12):** a pergunta do RG da pessoa presa mostra os formatos aceitos: "Qual o RG da pessoa presa? Pode escrever só os números ou com pontos e traço. Exemplo: 123456789 ou 12.345.678-9.". O que a Maria aceita não muda (#343), e o "RG não encontrado" continua com 3 tentativas. Três respostas gravadas aposentadas com registro, sem editar. O PR #437, que recusava o RG com espaços, foi fechado como superado pelo #343 e pelo #470.
 

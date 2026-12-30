@@ -130,7 +130,7 @@ def test_ler_resposta_parentesco(resposta: str, opcoes: dict[str, str], esperado
 
 
 def test_todo_parentesco_devolvido_esta_na_lista_do_fluxo() -> None:
-    especiais = set(p.PEDEM_PERGUNTA) | {p.DUVIDA}
+    especiais = set(p.PEDEM_PERGUNTA) | {p.DUVIDA, p.PERGUNTA_IRMAO, p.PERGUNTA_MAE_PAI}
     devolvidos = (
         {x.de_quem_fala for x in p.PARENTES.values()}
         | set(p.QUEM_FALA_E.values())
@@ -139,6 +139,7 @@ def test_todo_parentesco_devolvido_esta_na_lista_do_fluxo() -> None:
         | set(p._COMPOSTO_INVERSO.values())
         | set(p._QUEM_E.values())
         | set(p._COMPOSTO.values())
+        | set(p._COMPOSTO_B_DELE.values())
     )
     assert devolvidos - especiais <= set(PARENTESCOS_PERMITIDOS)
 
@@ -219,6 +220,73 @@ def test_212_frases_cobrem_todos_os_parentescos_da_lista() -> None:
     ],
 )
 def test_212_o_que_pede_interpretacao_vai_para_a_ia(resposta: str) -> None:
+    assert p.parentesco_pela_resposta(resposta) is None
+
+
+# ---- #755: "B dele é meu/minha A", "casado com a minha filha", "é meu sobrinho" ---------
+
+
+@pytest.mark.parametrize(
+    ("resposta", "esperado"),
+    [
+        # "B dele é meu/minha A": o pai do preso é meu irmão, então sou tio(a) do preso.
+        ("o pai dele é meu irmão", "Tio(a)"),
+        ("a mãe dele é minha irmã", "Tio(a)"),
+        ("o pai dele é meu filho", "Avô/Avó"),
+        ("o pai dele é meu tio", "Primo(a)"),
+        ("o filho dele é meu pai", "Neto(a)"),
+        ("o filho dele é meu irmão", "Filho(a)"),  # supõe família inteira (decisão 2026-12-28)
+        ("o filho dele é meu marido", "Genro/Nora"),
+        ("a esposa dele é minha filha", "Sogro(a)"),
+        ("o irmão dele é meu pai", "Sobrinho(a)"),
+        ("o irmão dele é meu marido", "Cunhado(a)"),
+        ("a mãe dele é minha filha", "Avô/Avó"),
+        ("o tio dele é meu pai", "Primo(a)"),
+        # A ordem trocada: "meu A é o B dele".
+        ("meu irmão é o pai dele", "Tio(a)"),
+        ("minha filha é a esposa dele", "Sogro(a)"),
+        # Inverso do _CASADO e a cópula sozinha.
+        ("ele é casado com a minha filha", "Sogro(a)"),
+        ("casado com a minha filha", "Sogro(a)"),
+        ("é meu sobrinho", "Tio(a)"),
+        ("sou avó dele por parte de mãe", "Avô/Avó"),
+    ],
+)
+def test_755_relacao_da_familia_lida_pela_regra(resposta: str, esperado: str) -> None:
+    assert p.parentesco_pela_resposta(resposta) == esperado
+
+
+@pytest.mark.parametrize(
+    ("resposta", "valor"),
+    [
+        # "B dele é meu/minha A" que fica sem o gênero: a pergunta curta.
+        ("o pai dele é meu pai", p.IRMAO_OU_IRMA_DELE),
+        ("a mãe dela é minha mãe", p.IRMAO_OU_IRMA_DELA),
+        ("o irmão dele é meu irmão", p.IRMAO_OU_IRMA_DELE),
+        ("o irmão dele é meu filho", p.MAE_OU_PAI_DELE),  # supõe família inteira
+        ("a irmã dela é meu filho", p.MAE_OU_PAI_DELA),
+        # Sem o gênero de quem escreve: a pergunta curta (decisão da Nicole, 2026-12-28).
+        ("somos irmãos", p.IRMAO_OU_IRMA_DELE),
+        ("eu e ela somos irmãs", p.IRMAO_OU_IRMA_DELA),
+        ("meu irmão por parte de pai", p.IRMAO_OU_IRMA_DELE),
+        ("ele é meu irmão por parte de pai", p.IRMAO_OU_IRMA_DELE),
+        ("minha irmã por parte de mãe", p.IRMAO_OU_IRMA_DELA),
+    ],
+)
+def test_755_sem_genero_vira_pergunta_curta(resposta: str, valor: str) -> None:
+    assert p.parentesco_pela_resposta(resposta) == valor
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        "o filho dele é meu neto",  # "neto" não é grupo: ambíguo, fica com a IA
+        "o pai dele é meu marido",  # combinação ambígua
+        "o tio dele é meu irmão",  # combinação ambígua
+        "sou a segunda esposa do pai dele",  # madrasta, Outro: a IA
+    ],
+)
+def test_755_combinacao_ambigua_vai_para_a_ia(resposta: str) -> None:
     assert p.parentesco_pela_resposta(resposta) is None
 
 

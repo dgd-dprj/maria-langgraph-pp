@@ -318,10 +318,37 @@ _COMPOSTO_INVERSO: dict[tuple[str, str], str] = {
     ("pai_mae", "pai_mae"): "Neto(a)",  # mãe do meu pai
 }
 
+# "B dele é meu/minha A" (#755): X é o B da pessoa presa e o A de quem fala. "o pai dele é meu irmão": o pai do preso
+# é meu irmão, então sou tio(a) do preso. O módulo tira o acento, então "é" chega como "e". Linhas: grupo de B (parente
+# do preso). Colunas: grupo de A (parente de quem fala). O valor é o parentesco de quem fala com o preso. Ciclo
+# familiar inteiro, com tio/tia (decisão da Nicole, 2026-12-28).
+PERGUNTA_IRMAO = "?irmao"  # resolve para IRMAO_OU_IRMA_DELE/DELA pelo lado (dele/dela) capturado
+PERGUNTA_MAE_PAI = "?mae_pai"  # resolve para MAE_OU_PAI_DELE/DELA pelo lado capturado
+_COMPOSTO_B_DELE: dict[tuple[str, str], str] = {
+    ("pai_mae", "pai_mae"): PERGUNTA_IRMAO,  # o pai dele é meu pai -> irmão ou irmã
+    ("pai_mae", "filho"): "Avô/Avó",  # o pai dele é meu filho
+    ("pai_mae", "irmao"): "Tio(a)",  # o pai dele é meu irmão
+    ("pai_mae", "tio"): "Primo(a)",  # o pai dele é meu tio
+    ("filho", "pai_mae"): "Neto(a)",  # o filho dele é meu pai
+    ("filho", "irmao"): "Filho(a)",  # o filho dele é meu irmão (supõe família inteira, decisão 2026-12-28)
+    ("filho", "conjuge"): "Genro/Nora",  # o filho dele é meu marido
+    ("filho", "tio"): "Neto(a)",  # o filho dele é meu tio
+    ("irmao", "pai_mae"): "Sobrinho(a)",  # o irmão dele é meu pai
+    ("irmao", "filho"): PERGUNTA_MAE_PAI,  # o irmão dele é meu filho -> mãe ou pai (supõe família inteira)
+    ("irmao", "irmao"): PERGUNTA_IRMAO,  # o irmão dele é meu irmão
+    ("irmao", "conjuge"): "Cunhado(a)",  # o irmão dele é meu marido
+    ("conjuge", "filho"): "Sogro(a)",  # o marido dele é meu filho
+    ("conjuge", "irmao"): "Cunhado(a)",  # o marido dele é meu irmão
+    ("conjuge", "tio"): "Sobrinho(a)",  # o marido dele é meu tio (por afinidade)
+    ("tio", "pai_mae"): "Primo(a)",  # o tio dele é meu pai
+    ("tio", "filho"): "Avô/Avó",  # o tio dele é meu filho
+}
+# As combinações ambíguas ("o pai dele é meu marido", "o filho dele é meu filho") ficam de fora e seguem para a IA.
+
 _COMECO = r"(?:(?:eu )?(?:sou|seria) )?(?:(?:o|a|um|uma) )?"
 _FIM = r"(?: (?:dele|dela|d[oa] (?:pres[oa]|detent[oa]|apenad[oa])))?"
-# "ele é", "o preso é": quem é a pessoa presa, antes do "meu X".
-_SUJEITO = r"(?:(?:o |a )?(?:ele|ela|pres[oa]|detent[oa]|apenad[oa]) e )?"
+# "ele é", "o preso é" e o "é" sozinho ("é meu sobrinho", #755): a cópula antes do "meu X". O sujeito é opcional.
+_SUJEITO = r"(?:(?:(?:o |a )?(?:ele|ela|pres[oa]|detent[oa]|apenad[oa]) )?e )?"
 # "ex", "ex marido", "ex mulher": o ex-cônjuge.
 _EX = rf"ex(?: (?:{'|'.join(sorted(_CONJUGES))}))?"
 _DIRETO = re.compile(rf"{_COMECO}(?P<x>{_EX}|[a-z]+){_FIM}")
@@ -329,6 +356,14 @@ _COMPOSICAO = re.compile(rf"{_COMECO}(?P<a>[a-z]+) d[oa]s? (?P<b>[a-z]+){_FIM}")
 _CASADO = re.compile(rf"{_COMECO}casad[oa] com (?:(?:o|a) )?(?P<b>[a-z]+){_FIM}")
 _POSSE = re.compile(rf"{_SUJEITO}(?:(?:o|a) )?(?:meu|minha) (?P<y>{_EX}|[a-z]+)")
 _POSSE_COMPOSTA = re.compile(rf"{_SUJEITO}(?:(?:o|a) )?(?P<a>[a-z]+) d[oa]s? (?:meus|minhas|meu|minha) (?P<b>[a-z]+)")
+# "casado com a minha filha", "ele é casado com a minha filha" (#755): o inverso do _CASADO; o resultado inverte para
+# Sogro(a). Leva o _SUJEITO para ler o "ele é ..." antes do "casado".
+_CASADO_INVERSO = re.compile(rf"{_SUJEITO}{_COMECO}casad[oa] com (?:(?:o|a) )?(?:meu|minha) (?P<b>[a-z]+){_FIM}")
+# "o B dele é meu A" e a ordem trocada "meu A é o B dele" (#755).
+_B_DELE = re.compile(rf"{_COMECO}(?P<b>[a-z]+) (?P<lado>dele|dela) e (?:(?:o|a) )?(?:meu|minha) (?P<a>[a-z]+)")
+_B_DELE_INVERSO = re.compile(rf"{_COMECO}(?:meu|minha) (?P<a>[a-z]+) e (?:(?:o|a) )?(?P<b>[a-z]+) (?P<lado>dele|dela)")
+# "somos irmãos", "eu e ela somos irmãs" (#755): sem o gênero, a pergunta curta (decisão da Nicole, 2026-12-28).
+_SOMOS_IRMAOS = re.compile(r"(?:eu e (?P<lado>ele|ela) )?(?:nos )?somos irma(?:os|s)")
 # Palavras de parentesco: num trecho que a leitura não entendeu, elas mandam a resposta inteira para a IA.
 _PALAVRAS_DE_PARENTESCO = frozenset(QUEM_FALA_E) | frozenset(PARENTES) | {"mamae", "papai", "vo", "vovo"}
 
@@ -337,13 +372,24 @@ def _ex(palavras: str) -> bool:
     return palavras.split()[0] == "ex"
 
 
+def _ler_b_dele(b: str, lado: str, a: str) -> str | None:
+    """A tabela "B dele é meu/minha A" (#755). Devolve o parentesco, um valor de PEDEM_PERGUNTA ou None."""
+    valor = _COMPOSTO_B_DELE.get((_GRUPO.get(_PLURAIS.get(b, b), ""), _GRUPO.get(_PLURAIS.get(a, a), "")))
+    if valor == PERGUNTA_IRMAO:
+        return IRMAO_OU_IRMA_DELA if lado == "dela" else IRMAO_OU_IRMA_DELE
+    if valor == PERGUNTA_MAE_PAI:
+        return MAE_OU_PAI_DELA if lado == "dela" else MAE_OU_PAI_DELE
+    return valor
+
+
 def parentesco_pela_resposta(resposta: str) -> str | None:
     """O parentesco lido pelas palavras, ou None para a IA decidir.
 
     Lê "genro", "sou a mãe dele", "irmã do preso", "marido da filha dele", "sou casado com a filha dele",
-    "mãe da esposa dele", "meu genro", "ele é meu tio", "o preso é o meu sogro" e "pai da minha esposa". "Meu filho"
-    e "meu irmão" voltam como um valor de PEDEM_PERGUNTA (mãe ou pai? irmão ou irmã?). Fica com a IA o que pede
-    interpretação: frase longa, nome próprio e o que não está aqui.
+    "mãe da esposa dele", "meu genro", "ele é meu tio", "o preso é o meu sogro" e "pai da minha esposa". #755:
+    lê também "o pai dele é meu irmão" (e a ordem trocada), "ele é casado com a minha filha" e "é meu sobrinho".
+    "Meu filho", "meu irmão", "somos irmãos" e "meu irmão por parte de pai" voltam como um valor de PEDEM_PERGUNTA
+    (mãe ou pai? irmão ou irmã?). Fica com a IA o que pede interpretação: frase longa, nome próprio e o que não está aqui.
 
     Resposta com vírgula ("ele é o pai da minha esposa, ela pediu pra eu ver"): vale o parentesco dos trechos lidos,
     se todos derem o mesmo, se a resposta não tiver "não" e se nenhum trecho não lido falar de outro parente.
@@ -372,13 +418,23 @@ def parentesco_pela_resposta(resposta: str) -> str | None:
 
 def _ler_trecho(texto: str) -> str | None:
     """Um trecho (sem vírgula, até 8 palavras sem acento) lido pelas formas conhecidas, ou None."""
+    texto = re.sub(r" por parte (?:de |do |da )?(?:pai|mae)$", "", texto)  # "meu irmão por parte de pai" (#755)
+    if somos := _SOMOS_IRMAOS.fullmatch(texto):
+        return IRMAO_OU_IRMA_DELA if somos["lado"] == "ela" else IRMAO_OU_IRMA_DELE
     if direto := _DIRETO.fullmatch(texto):
         x = direto["x"]
         if _ex(x):
             return "Ex-esposo(a)"
         return _QUEM_E.get(_PLURAIS.get(x, x))
+    if casado_inverso := _CASADO_INVERSO.fullmatch(texto):
+        b = _PLURAIS.get(casado_inverso["b"], casado_inverso["b"])
+        return _COMPOSTO_INVERSO.get(("conjuge", _GRUPO.get(b, "")))
     if casado := _CASADO.fullmatch(texto):
         return _COMPOSTO.get(("conjuge", _GRUPO.get(casado["b"], "")))
+    if b_dele := _B_DELE.fullmatch(texto):
+        return _ler_b_dele(b_dele["b"], b_dele["lado"], b_dele["a"])
+    if b_dele_inverso := _B_DELE_INVERSO.fullmatch(texto):
+        return _ler_b_dele(b_dele_inverso["b"], b_dele_inverso["lado"], b_dele_inverso["a"])
     if composicao := _COMPOSICAO.fullmatch(texto):
         return _COMPOSTO.get((_GRUPO.get(composicao["a"], ""), _GRUPO.get(composicao["b"], "")))
     if inversa := _POSSE_COMPOSTA.fullmatch(texto):
